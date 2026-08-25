@@ -77,6 +77,7 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
         else { return }
 
         if type == .ended {
+            stop()
             try? start()
         }
     }
