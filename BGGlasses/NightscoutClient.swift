@@ -93,8 +93,14 @@ final class NightscoutClient: NightscoutFetching {
         }
     }
 
+    private static let tokenAllowedCharacters: CharacterSet = {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+;?")
+        return allowed
+    }()
+
     private var encodedToken: String {
-        apiToken.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? apiToken
+        apiToken.addingPercentEncoding(withAllowedCharacters: Self.tokenAllowedCharacters) ?? apiToken
     }
 
     private static let isoFormatter: ISO8601DateFormatter = {
