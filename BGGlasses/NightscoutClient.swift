@@ -1,0 +1,129 @@
+import Foundation
+
+struct GlucoseReading {
+    let mgdl: Int
+    let date: Date
+}
+
+struct TreatmentReading {
+    let amount: Double
+    let date: Date
+}
+
+enum NightscoutError: Error, Equatable {
+    case network(String)
+    case noData
+    case invalidResponse
+}
+
+protocol NightscoutFetching {
+    func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void)
+    func fetchLatestCarbs(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void)
+    func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void)
+}
+
+private struct GlucoseEntryDTO: Decodable {
+    let sgv: Int
+    let date: Double
+}
+
+private struct TreatmentDTO: Decodable {
+    let carbs: Double?
+    let insulin: Double?
+    let created_at: String
+}
+
+final class NightscoutClient: NightscoutFetching {
+    private let baseURL: URL
+    private let apiToken: String
+    private let session: URLSession
+    private let timeout: TimeInterval
+
+    init(baseURL: URL, apiToken: String, session: URLSession = .shared, timeout: TimeInterval = 15) {
+        self.baseURL = baseURL
+        self.apiToken = apiToken
+        self.session = session
+        self.timeout = timeout
+    }
+
+    func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void) {
+        performRequest(path: "/api/v1/entries.json", query: "count=1&token=\(encodedToken)") { (result: Result<[GlucoseEntryDTO], NightscoutError>) in
+            switch result {
+            case .success(let entries):
+                guard let first = entries.first else {
+                    completion(.failure(.noData))
+                    return
+                }
+                completion(.success(GlucoseReading(mgdl: first.sgv, date: Date(timeIntervalSince1970: first.date / 1000))))
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
+    }
+
+    func fetchLatestCarbs(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void) {
+        fetchTreatment(findField: "carbs", valueKeyPath: \.carbs, completion: completion)
+    }
+
+    func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void) {
+        fetchTreatment(findField: "insulin", valueKeyPath: \.insulin, completion: completion)
+    }
+
+    private func fetchTreatment(
+        findField: String,
+        valueKeyPath: KeyPath<TreatmentDTO, Double?>,
+        completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void
+    ) {
+        let query = "find[\(findField)][$exists]=true&count=1&token=\(encodedToken)"
+        performRequest(path: "/api/v1/treatments.json", query: query) { (result: Result<[TreatmentDTO], NightscoutError>) in
+            switch result {
+            case .success(let treatments):
+                guard let first = treatments.first, let amount = first[keyPath: valueKeyPath] else {
+                    completion(.failure(.noData))
+                    return
+                }
+                guard let date = Self.isoFormatter.date(from: first.created_at) else {
+                    completion(.failure(.invalidResponse))
+                    return
+                }
+                completion(.success(TreatmentReading(amount: amount, date: date)))
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
+    }
+
+    private var encodedToken: String {
+        apiToken.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? apiToken
+    }
+
+    private static let isoFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private func performRequest<T: Decodable>(
+        path: String,
+        query: String,
+        completion: @escaping (Result<T, NightscoutError>) -> Void
+    ) {
+        guard let url = URL(string: baseURL.absoluteString + path + "?" + query) else {
+            completion(.failure(.invalidResponse))
+            return
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        session.dataTask(with: request) { data, _, error in
+            if let error = error {
+                completion(.failure(.network(error.localizedDescription)))
+                return
+            }
+            guard let data = data, let decoded = try? JSONDecoder().decode(T.self, from: data) else {
+                completion(.failure(.invalidResponse))
+                return
+            }
+            completion(.success(decoded))
+        }.resume()
+    }
+}
