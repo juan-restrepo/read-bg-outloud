@@ -7,10 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		134FBFD9F59C99188D83107C /* TextToSpeechOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF958D31577F442EEEAAE25 /* TextToSpeechOutput.swift */; };
 		14E22E78189FCAE05BA1718E /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E198942F24F7107B98449A9 /* SettingsStoreTests.swift */; };
 		160A93D5D2BAF51AA6F91C35 /* ResponseFormatterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFCE52ADE9E6B6959FBC250 /* ResponseFormatterTests.swift */; };
 		23C523B577903F39BCC36679 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E5D7CB9BE067E630D781D83 /* SceneDelegate.swift */; };
 		273FEF910041338E41CDC968 /* QueryDispatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C368B255FB554DBD3EF0FC /* QueryDispatcherTests.swift */; };
+		363F25647CA7BC9229D71EC9 /* SpeechRecognitionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 951831E9453541C935519298 /* SpeechRecognitionEngine.swift */; };
 		3B57A0476F7DACBB6C1EB51B /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E65107E957A5188B7DA41F1 /* ViewController.swift */; };
 		3B9D5D1B8674AEF3FADD6EA1 /* QueryDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEC7668D9C285910AE2171C /* QueryDispatcher.swift */; };
 		5283B9BA58FC3B1020AB0861 /* VoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F21ABA3ECCABBD88993B7E04 /* VoiceSession.swift */; };
@@ -37,12 +39,14 @@
 /* Begin PBXFileReference section */
 		0E5D7CB9BE067E630D781D83 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		14E8AE3562CD5F93926D6DB6 /* BGGlasses.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BGGlasses.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2EF958D31577F442EEEAAE25 /* TextToSpeechOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextToSpeechOutput.swift; sourceTree = "<group>"; };
 		320C43D9A9C632DCA5285393 /* NightscoutClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightscoutClient.swift; sourceTree = "<group>"; };
 		4E65107E957A5188B7DA41F1 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		60B041693021666CFEF5D893 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		6EFCE52ADE9E6B6959FBC250 /* ResponseFormatterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponseFormatterTests.swift; sourceTree = "<group>"; };
 		77761ECDA6B01441820B5D62 /* VoiceSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSessionTests.swift; sourceTree = "<group>"; };
 		8E198942F24F7107B98449A9 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
+		951831E9453541C935519298 /* SpeechRecognitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognitionEngine.swift; sourceTree = "<group>"; };
 		A22659DFEE633BC350CAD205 /* NightscoutClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightscoutClientTests.swift; sourceTree = "<group>"; };
 		A934BC14E99A43BCB673B14A /* SanityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SanityTests.swift; sourceTree = "<group>"; };
 		ADE984AC67FC4C068950059E /* ResponseFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponseFormatter.swift; sourceTree = "<group>"; };
@@ -89,6 +93,8 @@
 				ADE984AC67FC4C068950059E /* ResponseFormatter.swift */,
 				0E5D7CB9BE067E630D781D83 /* SceneDelegate.swift */,
 				CFC944ECC1908F7518680C37 /* SettingsStore.swift */,
+				951831E9453541C935519298 /* SpeechRecognitionEngine.swift */,
+				2EF958D31577F442EEEAAE25 /* TextToSpeechOutput.swift */,
 				4E65107E957A5188B7DA41F1 /* ViewController.swift */,
 				F21ABA3ECCABBD88993B7E04 /* VoiceSession.swift */,
 			);
@@ -184,6 +190,8 @@
 				D285D120DC6142EE3FDAAE67 /* ResponseFormatter.swift in Sources */,
 				23C523B577903F39BCC36679 /* SceneDelegate.swift in Sources */,
 				DDB874FBD0A4459B3C0250B5 /* SettingsStore.swift in Sources */,
+				363F25647CA7BC9229D71EC9 /* SpeechRecognitionEngine.swift in Sources */,
+				134FBFD9F59C99188D83107C /* TextToSpeechOutput.swift in Sources */,
 				3B57A0476F7DACBB6C1EB51B /* ViewController.swift in Sources */,
 				5283B9BA58FC3B1020AB0861 /* VoiceSession.swift in Sources */,
 			);
