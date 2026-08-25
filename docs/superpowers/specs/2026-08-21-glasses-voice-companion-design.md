@@ -57,8 +57,11 @@ Single iOS app. No backend server — the app talks to Nightscout directly.
 
 ### Component 1: Trigger + dispatch
 
-- `AVAudioSession` configured `.playAndRecord`, with `.allowBluetoothHFP` so
-  iOS routes microphone input to whatever Bluetooth accessory is connected
+- `AVAudioSession` configured `.playAndRecord`, with the Bluetooth
+  hands-free-input option enabled (`.allowBluetooth`, the classic symbol name
+  — not the newer `.allowBluetoothHFP`, which was only introduced alongside
+  iOS 26 and isn't present in earlier SDKs) so iOS routes microphone input to
+  whatever Bluetooth accessory is connected
   (Ray-Ban Meta glasses' 5-6 mic array, or AirPods) rather than the phone's
   built-in mic, when available. Ray-Ban Meta glasses support standard
   hands-free calling through iOS's normal call UI, which is strong evidence
