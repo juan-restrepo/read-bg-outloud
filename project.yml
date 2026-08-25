@@ -1,0 +1,55 @@
+name: BGGlasses
+options:
+  bundleIdPrefix: com.8349MF4Y3L
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+targets:
+  BGGlasses:
+    type: application
+    platform: iOS
+    sources:
+      - path: BGGlasses
+    info:
+      path: BGGlasses/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities:
+          - armv7
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - audio
+        NSMicrophoneUsageDescription: "Used to listen for your wake phrase so you can hear Julian's blood sugar, carbs, or insulin hands-free."
+        NSSpeechRecognitionUsageDescription: "Used on-device to recognize your wake phrase and query. Audio is never sent off your phone."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.8349MF4Y3L.BGGlasses
+        TARGETED_DEVICE_FAMILY: "1"
+  BGGlassesTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: BGGlassesTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.8349MF4Y3L.BGGlassesTests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: BGGlasses
+schemes:
+  BGGlasses:
+    build:
+      targets:
+        BGGlasses: all
+        BGGlassesTests: [test]
+    test:
+      targets:
+        - BGGlassesTests
+    run:
+      config: Debug
