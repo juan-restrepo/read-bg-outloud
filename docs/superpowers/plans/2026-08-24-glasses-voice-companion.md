@@ -28,6 +28,7 @@
 - No backend server. The app calls Nightscout's REST API directly.
 - Nightscout URL, API token, and the wake phrase are user-entered and stored in Keychain — never hardcoded.
 - Query set is fixed to three types (glucose, carbs, insulin) via a small lookup table — no general NLU/LLM handling.
+- TestFlight distribution (Task 10) authenticates via an **App Store Connect API key**, not Apple ID + app-specific password, following the pattern documented at loopkit.github.io/loopdocs/browser and used by `LoopFollow`/`LoopWorkspace`. Signing certificates are stored via `fastlane match` in the existing private `github.com/juan-restrepo/Match-Secrets` repo. Required GitHub secrets: `TEAMID`, `GH_PAT`, `FASTLANE_ISSUER_ID`, `FASTLANE_KEY_ID`, `FASTLANE_KEY`, `MATCH_PASSWORD` — the old `APPLE_ID`/`APPLE_TEAM_ID`/`APPLE_ITC_TEAM_ID`/`APP_SPECIFIC_PASSWORD` set is retired.
 
 ---
 
@@ -1670,41 +1671,433 @@ git commit -m "Wire up main and settings screens"
 
 Gets a real build onto the real iPhone/glasses and runs through the manual verification checklist from the spec — this is the only way to validate the mic/Bluetooth/background-audio behavior, which cannot be tested in Simulator or CI regardless of Xcode version.
 
-**Files:** none (uses existing `.github/workflows/ios.yml` and `fastlane beta` lane, unchanged).
+This follows the pattern documented at [loopkit.github.io/loopdocs/browser](https://loopkit.github.io/loopdocs/browser/intro-summary/) (the same approach `LoopFollow`/`LoopWorkspace` use): App Store Connect API key auth (not Apple ID + app-specific password — the latter is prone to 2FA/session issues in unattended CI) and `fastlane match` backed by a private `Match-Secrets` repo for certificate storage. It replaces the existing `.github/ios.yml`, which sits directly under `.github/` rather than `.github/workflows/` and has therefore never actually run as a workflow, and whose Apple-ID-based auth this supersedes.
 
-- [ ] **Step 1: Confirm the existing TestFlight workflow's prerequisites are in place**
+This task assumes the `Match-Secrets` repo (`github.com/juan-restrepo/Match-Secrets`, private) already exists — it does. It does not assume the app has been registered in App Store Connect yet, or that any signing certificate exists yet — those are handled by this task's own steps, mirroring LoopDocs' one-time setup sequence.
 
-Check that the GitHub repo secrets referenced in `.github/workflows/ios.yml` (`MATCH_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_ITC_TEAM_ID`, `APP_SPECIFIC_PASSWORD`) are set:
+**Files:**
+- Delete: `.github/ios.yml` (never worked — wrong location, superseded by this task)
+- Create: `fastlane/Matchfile`
+- Modify: `fastlane/Appfile`
+- Modify: `fastlane/Fastfile`
+- Create: `.github/workflows/validate_secrets.yml`
+- Create: `.github/workflows/add_identifiers.yml`
+- Create: `.github/workflows/create_certs.yml`
+- Create: `.github/workflows/build.yml`
+
+- [ ] **Step 1: Remove the non-functional workflow file**
 
 ```bash
-gh secret list
+rm /Users/jir/repos/read-bg-outloud/.github/ios.yml
 ```
 
-Expected: all five secret names listed. If any are missing, set them (`gh secret set <NAME>`) before proceeding — this plan doesn't create Apple Developer credentials, only uses them.
+- [ ] **Step 2: Write `fastlane/Matchfile`**
 
-- [ ] **Step 2: Push to main to trigger the existing TestFlight build**
+```ruby
+git_url("https://github.com/juan-restrepo/Match-Secrets.git")
+storage_mode("git")
+type("appstore")
+```
+
+- [ ] **Step 3: Replace `fastlane/Appfile`** (API-key auth needs no Apple ID/app-specific-password fields; every lane passes `team_id`/`app_identifier` explicitly)
+
+```ruby
+# Authentication is via an App Store Connect API key (see fastlane/Fastfile),
+# not an Apple ID, so this file intentionally has no apple_id/team_id here —
+# every lane passes team_id and app_identifier explicitly.
+```
+
+- [ ] **Step 4: Replace `fastlane/Fastfile`**
+
+```ruby
+default_platform(:ios)
+
+TEAMID = ENV["TEAMID"]
+GH_PAT = ENV["GH_PAT"]
+GITHUB_REPOSITORY_OWNER = ENV["GITHUB_REPOSITORY_OWNER"]
+FASTLANE_KEY_ID = ENV["FASTLANE_KEY_ID"]
+FASTLANE_ISSUER_ID = ENV["FASTLANE_ISSUER_ID"]
+FASTLANE_KEY = ENV["FASTLANE_KEY"]
+
+def api_key
+  app_store_connect_api_key(
+    key_id: FASTLANE_KEY_ID,
+    issuer_id: FASTLANE_ISSUER_ID,
+    key_content: FASTLANE_KEY
+  )
+end
+
+def app_identifier
+  "com.#{TEAMID}.BGGlasses"
+end
+
+platform :ios do
+  desc "Run unit tests on the iOS Simulator"
+  lane :test do
+    run_tests(
+      scheme: "BGGlasses",
+      devices: ["iPhone 16"]
+    )
+  end
+
+  desc "Register the app identifier in App Store Connect"
+  lane :identifiers do
+    setup_ci if ENV['CI']
+    api_key
+
+    Spaceship::ConnectAPI::BundleId.find(app_identifier) || Spaceship::ConnectAPI::BundleId.create(
+      name: "BGGlasses",
+      identifier: app_identifier,
+      platform: "IOS"
+    )
+  end
+
+  desc "Provision the Distribution certificate and profile"
+  lane :certs do
+    setup_ci if ENV['CI']
+    ENV["MATCH_READONLY"] = false.to_s
+    api_key
+
+    match(
+      type: "appstore",
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+      app_identifier: [app_identifier]
+    )
+  end
+
+  desc "Validate that secrets and Match-Secrets access are configured correctly"
+  lane :validate_secrets do
+    setup_ci if ENV['CI']
+    ENV["MATCH_READONLY"] = true.to_s
+    api_key
+
+    Spaceship::ConnectAPI::BundleId.find(app_identifier)
+
+    match(
+      type: "appstore",
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+      app_identifier: []
+    )
+  end
+
+  desc "Revoke and recreate the Distribution certificate (manual escape hatch if one expires)"
+  lane :nuke_certs do
+    setup_ci if ENV['CI']
+    ENV["MATCH_READONLY"] = false.to_s
+    api_key
+
+    match_nuke(
+      type: "appstore",
+      team_id: TEAMID,
+      skip_confirmation: true,
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}")
+    )
+  end
+
+  desc "Build the app and upload to TestFlight"
+  lane :beta do
+    setup_ci if ENV['CI']
+    key = api_key
+
+    previous_build_number = latest_testflight_build_number(
+      app_identifier: app_identifier,
+      api_key: key
+    )
+    increment_build_number(
+      xcodeproj: "BGGlasses.xcodeproj",
+      build_number: previous_build_number + 1
+    )
+
+    match(
+      type: "appstore",
+      readonly: true,
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+      app_identifier: [app_identifier]
+    )
+
+    mapping = Actions.lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]
+    update_code_signing_settings(
+      path: "BGGlasses.xcodeproj",
+      profile_name: mapping[app_identifier],
+      code_sign_identity: "iPhone Distribution",
+      targets: ["BGGlasses"]
+    )
+
+    build_app(
+      scheme: "BGGlasses",
+      export_method: "app-store"
+    )
+
+    upload_to_testflight(
+      api_key: key,
+      skip_waiting_for_build_processing: true
+    )
+  end
+end
+```
+
+- [ ] **Step 5: Write `.github/workflows/validate_secrets.yml`**
+
+```yaml
+name: Validate Secrets
+run-name: Validate Secrets (${{ github.ref_name }})
+on: [workflow_call, workflow_dispatch]
+
+jobs:
+  validate-match-secrets-access:
+    name: Match-Secrets access
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+    steps:
+      - name: Verify the Match-Secrets repo is reachable and private
+        run: |
+          set -o pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The GH_PAT secret is unset or empty."
+            exit 1
+          fi
+          visibility=$(gh repo view ${{ github.repository_owner }}/Match-Secrets --json visibility --jq '.visibility | ascii_downcase') || {
+            echo "::error::Could not access '${{ github.repository_owner }}/Match-Secrets' with GH_PAT. Verify the token has 'repo' scope and the repo exists."
+            exit 1
+          }
+          if [ "$visibility" != "private" ]; then
+            echo "::error::'${{ github.repository_owner }}/Match-Secrets' is not private."
+            exit 1
+          fi
+          echo "Match-Secrets repo is reachable and private."
+
+  validate-fastlane-secrets:
+    name: Fastlane
+    needs: validate-match-secrets-access
+    runs-on: macos-26
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+      FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+      FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      TEAMID: ${{ secrets.TEAMID }}
+    steps:
+      - name: Select Xcode version
+        run: sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+
+      - uses: actions/checkout@v5
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: 3.1
+          bundler-cache: true
+
+      - name: Validate secret formats
+        run: |
+          set -o pipefail
+          if [ -z "$TEAMID" ] || [ ${#TEAMID} -ne 10 ] || ! [[ $TEAMID =~ ^[A-Z0-9]+$ ]]; then
+            echo "::error::TEAMID is unset or not a 10-character uppercase-alphanumeric Apple Team ID."
+            exit 1
+          fi
+          if [ -z "$MATCH_PASSWORD" ]; then
+            echo "::error::MATCH_PASSWORD is unset or empty."
+            exit 1
+          fi
+          if [ -z "$FASTLANE_ISSUER_ID" ] || [ -z "$FASTLANE_KEY_ID" ] || [ -z "$FASTLANE_KEY" ]; then
+            echo "::error::One of FASTLANE_ISSUER_ID, FASTLANE_KEY_ID, FASTLANE_KEY is unset or empty."
+            exit 1
+          fi
+
+      - name: Validate App Store Connect access and Match decryption
+        run: bundle exec fastlane validate_secrets
+```
+
+- [ ] **Step 6: Write `.github/workflows/add_identifiers.yml`**
+
+```yaml
+name: Add Identifiers
+run-name: Add Identifiers (${{ github.ref_name }})
+on:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Validate
+    uses: ./.github/workflows/validate_secrets.yml
+    secrets: inherit
+
+  identifiers:
+    name: Add Identifiers
+    needs: validate
+    runs-on: macos-26
+    steps:
+      - name: Select Xcode version
+        run: sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+      - uses: actions/checkout@v5
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: 3.1
+          bundler-cache: true
+      - name: Fastlane identifiers
+        run: bundle exec fastlane identifiers
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+```
+
+- [ ] **Step 7: Write `.github/workflows/create_certs.yml`**
+
+```yaml
+name: Create Certificates
+run-name: Create Certificates (${{ github.ref_name }})
+on: [workflow_call, workflow_dispatch]
+
+jobs:
+  validate:
+    name: Validate
+    uses: ./.github/workflows/validate_secrets.yml
+    secrets: inherit
+
+  create_certs:
+    name: Certificates
+    needs: validate
+    runs-on: macos-26
+    steps:
+      - name: Select Xcode version
+        run: sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+      - uses: actions/checkout@v5
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: 3.1
+          bundler-cache: true
+      - name: Fastlane certs
+        run: bundle exec fastlane certs
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+```
+
+- [ ] **Step 8: Write `.github/workflows/build.yml`**
+
+```yaml
+name: Build & Release
+run-name: Build & Release (${{ github.ref_name }})
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  check_certs:
+    name: Check certificates
+    uses: ./.github/workflows/create_certs.yml
+    secrets: inherit
+
+  build:
+    name: Build and upload to TestFlight
+    needs: check_certs
+    runs-on: macos-26
+    steps:
+      - name: Select Xcode version
+        run: sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+      - uses: actions/checkout@v5
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: 3.1
+          bundler-cache: true
+      - name: Build and upload to TestFlight
+        run: bundle exec fastlane beta
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+```
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add .github/ios.yml fastlane/Matchfile fastlane/Appfile fastlane/Fastfile .github/workflows/validate_secrets.yml .github/workflows/add_identifiers.yml .github/workflows/create_certs.yml .github/workflows/build.yml
+git commit -m "Replace non-functional ios.yml with LoopKit-style API-key-based TestFlight pipeline"
+```
+
+- [ ] **Step 10: One-time manual App Store Connect setup**
+
+Following LoopDocs' documented one-time setup: in App Store Connect, create the app listing for bundle ID `com.<TEAMID>.BGGlasses` (personal use — not for public distribution), and create an internal TestFlight testing group with your own Apple ID as a tester. This is a manual step LoopDocs describes as required and not automatable via these workflows.
+
+- [ ] **Step 11: Set the six required GitHub secrets** (replacing the old, unused `MATCH_PASSWORD`/`APPLE_ID`/`APPLE_TEAM_ID`/`APPLE_ITC_TEAM_ID`/`APP_SPECIFIC_PASSWORD` set)
+
+```bash
+gh secret set TEAMID              # your 10-character Apple Developer Team ID
+gh secret set GH_PAT               # a GitHub PAT with 'repo' scope, for Match-Secrets access
+gh secret set FASTLANE_ISSUER_ID   # from App Store Connect > Users and Access > Integrations > Keys
+gh secret set FASTLANE_KEY_ID      # from the same page
+gh secret set FASTLANE_KEY         # contents of the downloaded API key .p8 file, including BEGIN/END lines
+gh secret set MATCH_PASSWORD       # a password you choose, to encrypt/decrypt the Match-Secrets contents
+```
+
+- [ ] **Step 12: Run and watch "Validate Secrets"**
+
+```bash
+gh workflow run validate_secrets.yml
+gh run watch $(gh run list --workflow=validate_secrets.yml --limit=1 --json databaseId --jq '.[0].databaseId') --exit-status
+```
+
+Expected: exits 0. If it fails, fix the specific secret the error message names and re-run — don't proceed to the next step until this passes.
+
+- [ ] **Step 13: Run and watch "Add Identifiers"** (one-time — registers the bundle ID in App Store Connect)
+
+```bash
+gh workflow run add_identifiers.yml
+gh run watch $(gh run list --workflow=add_identifiers.yml --limit=1 --json databaseId --jq '.[0].databaseId') --exit-status
+```
+
+Expected: exits 0.
+
+- [ ] **Step 14: Run and watch "Create Certificates"** (one-time — creates the Distribution certificate and provisioning profile, stored encrypted in Match-Secrets)
+
+```bash
+gh workflow run create_certs.yml
+gh run watch $(gh run list --workflow=create_certs.yml --limit=1 --json databaseId --jq '.[0].databaseId') --exit-status
+```
+
+Expected: exits 0.
+
+- [ ] **Step 15: Push to trigger the build and TestFlight upload**
 
 ```bash
 git push origin main
 ```
 
-- [ ] **Step 3: Watch the build**
+- [ ] **Step 16: Watch the build**
 
 ```bash
-gh run watch $(gh run list --workflow=ios.yml --limit=1 --json databaseId --jq '.[0].databaseId') --exit-status
+gh run watch $(gh run list --workflow=build.yml --limit=1 --json databaseId --jq '.[0].databaseId') --exit-status
 ```
 
 Expected: exits 0, build uploaded to TestFlight.
 
-- [ ] **Step 4: Install via TestFlight on your iPhone**
+- [ ] **Step 17: Install via TestFlight on your iPhone**
 
 Open the TestFlight app on your iOS 26 iPhone, install the new build.
 
-- [ ] **Step 5: Grant permissions and configure settings on-device**
+- [ ] **Step 18: Grant permissions and configure settings on-device**
 
 Launch the app, go to Settings, enter your real Nightscout URL and API token, set your wake phrase, save. Grant microphone and speech-recognition permissions when prompted.
 
-- [ ] **Step 6: Hands-on verification checklist** (matches the spec's "Testing" and "Open risks" sections — record results, don't just eyeball it)
+- [ ] **Step 19: Hands-on verification checklist** (matches the spec's "Testing" and "Open risks" sections — record results, don't just eyeball it)
 
 - [ ] With the app open (foregrounded) and glasses connected via Bluetooth, say your wake phrase + "blood sugar." Confirm the reply is heard through the glasses' speakers, not the phone.
 - [ ] Background the app (press the home button, don't force-quit), wait 30 seconds, repeat the same query. Confirm it still works — this is the core hard requirement from the spec.
@@ -1714,6 +2107,6 @@ Launch the app, go to Settings, enter your real Nightscout URL and API token, se
 - [ ] Temporarily use an invalid API token to confirm the "Sorry, I couldn't reach the server" fallback is spoken rather than silence.
 - [ ] Leave the app running in the background for an extended period (an hour or more) and confirm the session is still listening afterward — this was flagged as an open risk in the spec (whether iOS keeps the background audio session alive that long).
 
-- [ ] **Step 7: Record findings**
+- [ ] **Step 20: Record findings**
 
 Note any failures or surprises found above — particularly anything under "Open risks" in the spec — so they can be triaged as follow-up work rather than silently accepted.
