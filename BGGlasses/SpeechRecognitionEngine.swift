@@ -92,6 +92,12 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
             name: AVAudioSession.interruptionNotification,
             object: audioSession
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleRouteChange),
+            name: AVAudioSession.routeChangeNotification,
+            object: audioSession
+        )
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -135,6 +141,7 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
         recognitionRequest = nil
         recognitionTask = nil
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
     }
 
     private func restartAfterTaskEnded(dueTo error: Error?) {
@@ -174,12 +181,40 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
             let type = AVAudioSession.InterruptionType(rawValue: typeValue)
         else { return }
 
-        if type == .ended {
-            stop()
+        guard type == .ended else { return }
+        restart()
+    }
+
+    /// Reacts only to an accessory actually connecting or disconnecting (e.g. AirPods),
+    /// not to `.categoryChange`/`.override` — those two reasons are commonly triggered by
+    /// `start()`'s own `setCategory`/`setActive` calls, and restarting in response to them
+    /// would set up an infinite notification loop.
+    @objc private func handleRouteChange(_ notification: Notification) {
+        guard
+            let info = notification.userInfo,
+            let reasonValue = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+            let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue)
+        else { return }
+
+        switch reason {
+        case .newDeviceAvailable, .oldDeviceUnavailable:
+            restart()
+        default:
+            break
+        }
+    }
+
+    /// Notification delivery isn't guaranteed to land on the main queue; `stop()`/`start()`
+    /// touch `AVAudioEngine`/`AVAudioSession`, so both run there for consistency with
+    /// `restartAfterTaskEnded`.
+    private func restart() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.stop()
             do {
-                try start()
+                try self.start()
             } catch {
-                onListeningFailed?(error)
+                self.onListeningFailed?(error)
             }
         }
     }
