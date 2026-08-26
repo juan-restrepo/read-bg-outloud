@@ -197,4 +197,12 @@ final class ResponseFormatterTests: XCTestCase {
             "Julian's blood sugar is 118, couldn't get his carbs on board, couldn't get his insulin on board, his pod's been on for 17 hours and 15 minutes, couldn't check when his sensor was changed, predicted to range between 174 and 282, and an eventual blood sugar of 145."
         )
     }
+
+    func testFormatShortSummaryMissingGlucoseReadsGrammatically() {
+        let data = SummaryData(glucose: nil, cob: 12, iob: 0.75, eventualBG: 145, sensorAge: nil, podAge: nil, predictedRange: nil)
+        XCTAssertEqual(
+            ResponseFormatter.formatShortSummary(data, now: Date()),
+            "Julian's blood sugar couldn't be checked, carbs on board 12 grams, insulin on board 0.75 units, and an eventual blood sugar of 145."
+        )
+    }
 }

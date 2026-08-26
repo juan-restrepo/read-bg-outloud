@@ -465,4 +465,36 @@ final class VoiceSessionTests: XCTestCase {
             ["Julian's blood sugar is 118, couldn't get his carbs on board, couldn't get his insulin on board, his pod's been on for 17 hours and 15 minutes, couldn't check when his sensor was changed, couldn't get his predicted range, and couldn't get his eventual blood sugar."]
         )
     }
+
+    func testFullSummaryWithStaleDeviceStatusOmitsForecast() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: now.addingTimeInterval(-6 * 60)))
+        // iobDate/cobDate are both 30+ minutes stale, but predictedValues is populated —
+        // the forecast should still be gated out because it's a proxy for document freshness.
+        nightscout.deviceStatusResult = .success(DeviceStatus(
+            iob: 0.75, iobDate: now.addingTimeInterval(-30 * 60),
+            cob: 12, cobDate: now.addingTimeInterval(-35 * 60),
+            predictedValues: [174, 282, 190, 145]
+        ))
+        nightscout.sensorStartResult = .success(now.addingTimeInterval(-(3 * 24 * 3600 + 2 * 3600)))
+        nightscout.podStartResult = .success(now.addingTimeInterval(-(17 * 3600 + 15 * 60)))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        // SummaryFetcher resolves via DispatchGroup.notify(queue: .main), which is always
+        // asynchronous even though every fake fetch above completes synchronously.
+        let spoke = expectation(description: "full summary spoken")
+        speaker.onSpeak = { spoke.fulfill() }
+
+        try! session.start()
+        recognizer.emit("hey julian full summary")
+        wait(for: [spoke], timeout: 1.0)
+
+        XCTAssertEqual(
+            speaker.spoken,
+            ["Julian's blood sugar is 118, couldn't get his carbs on board, couldn't get his insulin on board, his pod's been on for 17 hours and 15 minutes, his sensor's been on for 3 days and 2 hours, couldn't get his predicted range, and couldn't get his eventual blood sugar."]
+        )
+    }
 }

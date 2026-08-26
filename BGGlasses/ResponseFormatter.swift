@@ -166,7 +166,7 @@ enum ResponseFormatter {
     }
 
     private static func glucoseClause(_ glucose: Int?) -> String {
-        guard let glucose = glucose else { return "couldn't check his blood sugar" }
+        guard let glucose = glucose else { return "blood sugar couldn't be checked" }
         return "blood sugar is \(glucose)"
     }
 

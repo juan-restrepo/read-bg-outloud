@@ -194,7 +194,12 @@ final class VoiceSession {
             if let cob = status.cob, let cobDate = status.cobDate, currentDate.timeIntervalSince(cobDate) <= Self.glucoseStalenessThreshold {
                 data.cob = Int(cob.rounded())
             }
-            if let predicted = status.predictedValues, !predicted.isEmpty {
+            // predictedValues has no timestamp of its own, but it's written in the same
+            // Loop-cycle devicestatus document as iob/cob, so iobDate (falling back to
+            // cobDate) stands in as a freshness proxy for the whole document.
+            if let documentDate = status.iobDate ?? status.cobDate,
+               currentDate.timeIntervalSince(documentDate) <= Self.glucoseStalenessThreshold,
+               let predicted = status.predictedValues, !predicted.isEmpty {
                 data.eventualBG = Int(predicted.last!.rounded())
                 // The range covers the lead-in trajectory, not the final "eventual" value
                 // itself — otherwise a low/high eventual reading would skew the spoken range

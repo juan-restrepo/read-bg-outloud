@@ -219,6 +219,16 @@ final class NightscoutClient: NightscoutFetching {
         return allowed
     }()
 
+    /// `URL(string:)` auto-percent-encodes characters it doesn't consider valid in a query
+    /// (spaces, brackets, etc.), so most query values — like `eventType` in
+    /// `fetchTreatmentDate` — should be interpolated raw and left to that encoding; manually
+    /// pre-encoding them first causes `URL(string:)` to double-encode (e.g. "Sensor%20Start"
+    /// becomes "Sensor%2520Start"), which was a real bug fixed earlier in this branch.
+    /// `encodedToken`'s manual pass exists only to neutralize query-delimiter characters
+    /// (`&=+;?`) that `URL(string:)` would NOT re-encode but that would corrupt the query
+    /// structure if they appeared literally in a token — this is not a general-purpose
+    /// "safely encode this into a URL" helper, so don't reuse it for a new query value
+    /// without re-reading this comment.
     private var encodedToken: String {
         apiToken.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowedCharacters) ?? apiToken
     }
