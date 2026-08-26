@@ -95,4 +95,50 @@ final class QueryDispatcherTests: XCTestCase {
 
         XCTAssertEqual(recognized, [.glucose])
     }
+
+    func testInsulinOnBoardDoesNotMatchThePlainInsulinKeyword() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        dispatcher.processTranscript("hey julian insulin on board", now: Date(timeIntervalSince1970: 0))
+
+        XCTAssertEqual(recognized, [.iob])
+    }
+
+    func testCarbsOnBoardDoesNotMatchThePlainCarbsKeyword() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        dispatcher.processTranscript("hey julian carbs on board", now: Date(timeIntervalSince1970: 0))
+
+        XCTAssertEqual(recognized, [.cob])
+    }
+
+    func testSensorAgeAndPodAgeKeywordsDispatchCorrectTypes() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        let t0 = Date(timeIntervalSince1970: 0)
+        dispatcher.processTranscript("hey julian sensor age", now: t0)
+        dispatcher.processTranscript("hey julian", now: t0.addingTimeInterval(10))
+        dispatcher.processTranscript("hey julian pod age", now: t0.addingTimeInterval(11))
+
+        XCTAssertEqual(recognized, [.sensorAge, .podAge])
+    }
+
+    func testShortAndFullSummaryKeywordsDispatchCorrectTypes() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        let t0 = Date(timeIntervalSince1970: 0)
+        dispatcher.processTranscript("hey julian short summary", now: t0)
+        dispatcher.processTranscript("hey julian", now: t0.addingTimeInterval(10))
+        dispatcher.processTranscript("hey julian full summary", now: t0.addingTimeInterval(11))
+
+        XCTAssertEqual(recognized, [.shortSummary, .fullSummary])
+    }
 }

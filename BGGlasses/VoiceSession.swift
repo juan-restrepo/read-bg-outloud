@@ -85,6 +85,18 @@ final class VoiceSession {
                 guard let self = self else { return }
                 self.speakResult(result, formatter: { ResponseFormatter.format(insulin: $0, now: self.now()) })
             }
+        case .iob:
+            speaker.speak("IOB query not yet implemented")
+        case .cob:
+            speaker.speak("COB query not yet implemented")
+        case .sensorAge:
+            speaker.speak("Sensor age query not yet implemented")
+        case .podAge:
+            speaker.speak("Pod age query not yet implemented")
+        case .shortSummary:
+            speaker.speak("Short summary query not yet implemented")
+        case .fullSummary:
+            speaker.speak("Full summary query not yet implemented")
         }
     }
 

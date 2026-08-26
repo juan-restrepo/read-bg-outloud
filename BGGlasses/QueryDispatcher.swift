@@ -4,6 +4,12 @@ enum QueryType: Equatable {
     case glucose
     case carbs
     case insulin
+    case iob
+    case cob
+    case sensorAge
+    case podAge
+    case shortSummary
+    case fullSummary
 }
 
 protocol QueryDispatching: AnyObject {
@@ -18,9 +24,15 @@ private enum DispatcherState {
 
 final class QueryDispatcher: QueryDispatching {
     private static let keywords: [(phrase: String, type: QueryType)] = [
+        ("insulin on board", .iob),
+        ("carbs on board", .cob),
         ("blood sugar", .glucose),
         ("carbs", .carbs),
-        ("insulin", .insulin)
+        ("insulin", .insulin),
+        ("sensor age", .sensorAge),
+        ("pod age", .podAge),
+        ("short summary", .shortSummary),
+        ("full summary", .fullSummary)
     ]
 
     var onQueryRecognized: ((QueryType) -> Void)?
