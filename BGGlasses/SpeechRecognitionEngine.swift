@@ -23,6 +23,18 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
             throw SpeechRecognitionError.recognizerUnavailable
         }
 
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized:
+            break
+        case .notDetermined:
+            SFSpeechRecognizer.requestAuthorization { _ in }
+            throw SpeechRecognitionError.authorizationDenied
+        case .denied, .restricted:
+            throw SpeechRecognitionError.authorizationDenied
+        @unknown default:
+            throw SpeechRecognitionError.authorizationDenied
+        }
+
         let audioSession = AVAudioSession.sharedInstance()
         // .allowBluetooth (not the newer .allowBluetoothHFP) is used deliberately: it's
         // available since early iOS and compiles cleanly on both the local Xcode 15.4/iOS 17
