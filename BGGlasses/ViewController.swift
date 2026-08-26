@@ -1,45 +1,74 @@
 import UIKit
-import AVFoundation
 
-class ViewController: UIViewController {
-    let speechSynth = AVSpeechSynthesizer()
+final class ViewController: UIViewController {
+    private let settings = SettingsStore()
+    private var voiceSession: VoiceSession?
+
+    private let statusLabel = UILabel()
+    private let toggleButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        title = "BG Glasses"
 
-        let button = UIButton(type: .system)
-        button.setTitle("Check BG", for: .normal)
-        button.addTarget(self, action: #selector(checkBG), for: .touchUpInside)
-        button.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.text = "Stopped"
+        statusLabel.textAlignment = .center
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        view.addSubview(button)
+        toggleButton.setTitle("Start Listening", for: .normal)
+        toggleButton.addTarget(self, action: #selector(toggleListening), for: .touchUpInside)
+        toggleButton.translatesAutoresizingMaskIntoConstraints = false
+
+        let settingsButton = UIBarButtonItem(title: "Settings", style: .plain, target: self, action: #selector(openSettings))
+        navigationItem.rightBarButtonItem = settingsButton
+
+        let stack = UIStackView(arrangedSubviews: [statusLabel, toggleButton])
+        stack.axis = .vertical
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+
         NSLayoutConstraint.activate([
-            button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            button.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
     }
 
-    @objc func checkBG() {
-        guard let url = URL(string: "https://your-server.com/bg?julian") else { return }
-
-        let task = URLSession.shared.dataTask(with: url) { data, _, error in
-            guard let data = data, error == nil else { return }
-
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let bg = json["bg"] as? Int {
-                let phrase = "Julian's blood sugar is \(bg)."
-                self.speak(phrase)
-            }
+    @objc private func toggleListening() {
+        if voiceSession == nil {
+            startListening()
+        } else {
+            voiceSession?.stop()
+            voiceSession = nil
+            statusLabel.text = "Stopped"
+            toggleButton.setTitle("Start Listening", for: .normal)
         }
-        task.resume()
     }
 
-    func speak(_ text: String) {
-        DispatchQueue.main.async {
-            let utterance = AVSpeechUtterance(string: text)
-            utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-            self.speechSynth.speak(utterance)
+    private func startListening() {
+        guard let nightscoutURL = settings.nightscoutURL, let apiToken = settings.apiToken else {
+            statusLabel.text = "Set up Nightscout in Settings first"
+            return
         }
+
+        let nightscout = NightscoutClient(baseURL: nightscoutURL, apiToken: apiToken)
+        let dispatcher = QueryDispatcher(wakePhrase: settings.wakePhrase)
+        let recognizer = SpeechRecognitionEngine()
+        let speaker = TextToSpeechOutput()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: dispatcher, nightscout: nightscout, speaker: speaker)
+
+        do {
+            try session.start()
+            voiceSession = session
+            statusLabel.text = "Listening for \"\(settings.wakePhrase)\""
+            toggleButton.setTitle("Stop Listening", for: .normal)
+        } catch {
+            statusLabel.text = "Couldn't start: \(error.localizedDescription)"
+        }
+    }
+
+    @objc private func openSettings() {
+        navigationController?.pushViewController(SettingsViewController(), animated: true)
     }
 }
