@@ -30,8 +30,8 @@ final class FakeNightscoutFetching: NightscoutFetching {
     var carbsResult: Result<[TreatmentReading], NightscoutError> = .failure(.noData)
     var insulinResult: Result<TreatmentReading, NightscoutError> = .failure(.noData)
     var deviceStatusResult: Result<DeviceStatus, NightscoutError> = .failure(.noData)
-    var sensorStartDateResult: Result<Date, NightscoutError> = .failure(.noData)
-    var podStartDateResult: Result<Date, NightscoutError> = .failure(.noData)
+    var sensorStartResult: Result<Date, NightscoutError> = .failure(.noData)
+    var podStartResult: Result<Date, NightscoutError> = .failure(.noData)
 
     func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void) {
         completion(glucoseResult)
@@ -46,16 +46,25 @@ final class FakeNightscoutFetching: NightscoutFetching {
         completion(deviceStatusResult)
     }
     func fetchSensorStartDate(completion: @escaping (Result<Date, NightscoutError>) -> Void) {
-        completion(sensorStartDateResult)
+        completion(sensorStartResult)
     }
     func fetchPodStartDate(completion: @escaping (Result<Date, NightscoutError>) -> Void) {
-        completion(podStartDateResult)
+        completion(podStartResult)
     }
 }
 
 final class FakeSpeaker: Speaking {
     var spoken: [String] = []
-    func speak(_ text: String) { spoken.append(text) }
+    /// Fired synchronously after every `speak(_:)` call. `.shortSummary`/`.fullSummary` route
+    /// through `SummaryFetcher`, whose `DispatchGroup.notify(queue: .main)` always completes
+    /// asynchronously (even when every underlying fetch itself completes synchronously, as the
+    /// fakes here do) — so those tests need this hook plus an `XCTestExpectation` rather than
+    /// asserting immediately after `emit(_:)` returns.
+    var onSpeak: (() -> Void)?
+    func speak(_ text: String) {
+        spoken.append(text)
+        onSpeak?()
+    }
 }
 
 final class VoiceSessionTests: XCTestCase {
@@ -299,5 +308,161 @@ final class VoiceSessionTests: XCTestCase {
         recognizer.emit("hey julian carbs")
 
         XCTAssertEqual(speaker.spoken, ["Julian's last carbs entry was 15 grams, 5 minutes ago."])
+    }
+
+    // MARK: - IOB / COB / sensor age / pod age / summaries
+
+    func testIOBQuerySpeaksFormattedReading() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.deviceStatusResult = .success(DeviceStatus(iob: 0.75, iobDate: now.addingTimeInterval(-3 * 60), cob: nil, cobDate: nil, predictedValues: nil))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        try! session.start()
+        recognizer.emit("hey julian insulin on board")
+
+        XCTAssertEqual(speaker.spoken, ["Julian has 0.75 units of insulin on board, checked 3 minutes ago."])
+    }
+
+    func testIOBQueryStaleDeviceStatusSpeaksNoDataFallback() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.deviceStatusResult = .success(DeviceStatus(iob: 0.75, iobDate: now.addingTimeInterval(-30 * 60), cob: nil, cobDate: nil, predictedValues: nil))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        try! session.start()
+        recognizer.emit("hey julian insulin on board")
+
+        XCTAssertEqual(speaker.spoken, ["No recent reading available."])
+    }
+
+    func testCOBQuerySpeaksFormattedReading() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.deviceStatusResult = .success(DeviceStatus(iob: nil, iobDate: nil, cob: 12, cobDate: now.addingTimeInterval(-5 * 60), predictedValues: nil))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        try! session.start()
+        recognizer.emit("hey julian carbs on board")
+
+        XCTAssertEqual(speaker.spoken, ["Julian has 12 grams of carbs on board, checked 5 minutes ago."])
+    }
+
+    func testSensorAgeQuerySpeaksFormattedReading() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.sensorStartResult = .success(now.addingTimeInterval(-(3 * 24 * 3600 + 2 * 3600)))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        try! session.start()
+        recognizer.emit("hey julian sensor age")
+
+        XCTAssertEqual(speaker.spoken, ["Julian's sensor has been on for 3 days and 2 hours."])
+    }
+
+    func testPodAgeQuerySpeaksFormattedReading() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.podStartResult = .success(now.addingTimeInterval(-(17 * 3600 + 15 * 60)))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        try! session.start()
+        recognizer.emit("hey julian pod age")
+
+        XCTAssertEqual(speaker.spoken, ["Julian's pod has been on for 17 hours and 15 minutes."])
+    }
+
+    func testShortSummarySpeaksCombinedSentence() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: now.addingTimeInterval(-6 * 60)))
+        nightscout.deviceStatusResult = .success(DeviceStatus(
+            iob: 0.75, iobDate: now.addingTimeInterval(-3 * 60),
+            cob: 12, cobDate: now.addingTimeInterval(-5 * 60),
+            predictedValues: [174, 190.02, 209.99, 145]
+        ))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        // SummaryFetcher resolves via DispatchGroup.notify(queue: .main), which is always
+        // asynchronous even though every fake fetch above completes synchronously.
+        let spoke = expectation(description: "short summary spoken")
+        speaker.onSpeak = { spoke.fulfill() }
+
+        try! session.start()
+        recognizer.emit("hey julian short summary")
+        wait(for: [spoke], timeout: 1.0)
+
+        XCTAssertEqual(
+            speaker.spoken,
+            ["Julian's blood sugar is 118, carbs on board 12 grams, insulin on board 0.75 units, and an eventual blood sugar of 145."]
+        )
+    }
+
+    func testFullSummarySpeaksCombinedSentenceWithSageAndCage() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: now.addingTimeInterval(-6 * 60)))
+        nightscout.deviceStatusResult = .success(DeviceStatus(
+            iob: 0.75, iobDate: now.addingTimeInterval(-3 * 60),
+            cob: 12, cobDate: now.addingTimeInterval(-5 * 60),
+            predictedValues: [174, 282, 190, 145]
+        ))
+        nightscout.sensorStartResult = .success(now.addingTimeInterval(-(3 * 24 * 3600 + 2 * 3600)))
+        nightscout.podStartResult = .success(now.addingTimeInterval(-(17 * 3600 + 15 * 60)))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        // SummaryFetcher resolves via DispatchGroup.notify(queue: .main), which is always
+        // asynchronous even though every fake fetch above completes synchronously.
+        let spoke = expectation(description: "full summary spoken")
+        speaker.onSpeak = { spoke.fulfill() }
+
+        try! session.start()
+        recognizer.emit("hey julian full summary")
+        wait(for: [spoke], timeout: 1.0)
+
+        XCTAssertEqual(
+            speaker.spoken,
+            ["Julian's blood sugar is 118, carbs on board 12 grams, insulin on board 0.75 units, his pod's been on for 17 hours and 15 minutes, his sensor's been on for 3 days and 2 hours, predicted to range between 174 and 282, and an eventual blood sugar of 145."]
+        )
+    }
+
+    func testFullSummaryWithFailedDeviceStatusCallsOutMissingPieces() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: now.addingTimeInterval(-6 * 60)))
+        nightscout.deviceStatusResult = .failure(.network("timed out"))
+        nightscout.sensorStartResult = .failure(.noData)
+        nightscout.podStartResult = .success(now.addingTimeInterval(-(17 * 3600 + 15 * 60)))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
+
+        // SummaryFetcher resolves via DispatchGroup.notify(queue: .main), which is always
+        // asynchronous even though every fake fetch above completes synchronously.
+        let spoke = expectation(description: "full summary spoken")
+        speaker.onSpeak = { spoke.fulfill() }
+
+        try! session.start()
+        recognizer.emit("hey julian full summary")
+        wait(for: [spoke], timeout: 1.0)
+
+        XCTAssertEqual(
+            speaker.spoken,
+            ["Julian's blood sugar is 118, couldn't get his carbs on board, couldn't get his insulin on board, his pod's been on for 17 hours and 15 minutes, couldn't check when his sensor was changed, couldn't get his predicted range, and couldn't get his eventual blood sugar."]
+        )
     }
 }

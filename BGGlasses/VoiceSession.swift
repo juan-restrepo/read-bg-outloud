@@ -86,17 +86,33 @@ final class VoiceSession {
                 self.speakResult(result, formatter: { ResponseFormatter.format(insulin: $0, now: self.now()) })
             }
         case .iob:
-            speaker.speak("IOB query not yet implemented")
+            nightscout.fetchDeviceStatus { [weak self] result in
+                self?.speakIOB(result)
+            }
         case .cob:
-            speaker.speak("COB query not yet implemented")
+            nightscout.fetchDeviceStatus { [weak self] result in
+                self?.speakCOB(result)
+            }
         case .sensorAge:
-            speaker.speak("Sensor age query not yet implemented")
+            nightscout.fetchSensorStartDate { [weak self] result in
+                guard let self = self else { return }
+                self.speakResult(result, formatter: { ResponseFormatter.format(sensorAge: $0, now: self.now()) })
+            }
         case .podAge:
-            speaker.speak("Pod age query not yet implemented")
+            nightscout.fetchPodStartDate { [weak self] result in
+                guard let self = self else { return }
+                self.speakResult(result, formatter: { ResponseFormatter.format(podAge: $0, now: self.now()) })
+            }
         case .shortSummary:
-            speaker.speak("Short summary query not yet implemented")
+            SummaryFetcher.fetchShort(nightscout: nightscout) { [weak self] fetch in
+                guard let self = self else { return }
+                self.speaker.speak(ResponseFormatter.formatShortSummary(self.resolveSummaryData(fetch), now: self.now()))
+            }
         case .fullSummary:
-            speaker.speak("Full summary query not yet implemented")
+            SummaryFetcher.fetchFull(nightscout: nightscout) { [weak self] fetch in
+                guard let self = self else { return }
+                self.speaker.speak(ResponseFormatter.formatFullSummary(self.resolveSummaryData(fetch), now: self.now()))
+            }
         }
     }
 
@@ -130,5 +146,73 @@ final class VoiceSession {
         case .failure(let error):
             speaker.speak(ResponseFormatter.format(error: error))
         }
+    }
+
+    private func speakIOB(_ result: Result<DeviceStatus, NightscoutError>) {
+        switch result {
+        case .success(let status):
+            let currentDate = now()
+            guard let iob = status.iob, let iobDate = status.iobDate, currentDate.timeIntervalSince(iobDate) <= Self.glucoseStalenessThreshold else {
+                speaker.speak(ResponseFormatter.formatNoData())
+                return
+            }
+            speaker.speak(ResponseFormatter.format(iob: TreatmentReading(amount: iob, date: iobDate), now: currentDate))
+        case .failure(let error):
+            speaker.speak(ResponseFormatter.format(error: error))
+        }
+    }
+
+    private func speakCOB(_ result: Result<DeviceStatus, NightscoutError>) {
+        switch result {
+        case .success(let status):
+            let currentDate = now()
+            guard let cob = status.cob, let cobDate = status.cobDate, currentDate.timeIntervalSince(cobDate) <= Self.glucoseStalenessThreshold else {
+                speaker.speak(ResponseFormatter.formatNoData())
+                return
+            }
+            speaker.speak(ResponseFormatter.format(cob: TreatmentReading(amount: cob, date: cobDate), now: currentDate))
+        case .failure(let error):
+            speaker.speak(ResponseFormatter.format(error: error))
+        }
+    }
+
+    /// Turns raw per-endpoint fetch results into the already-resolved shape `ResponseFormatter`
+    /// consumes — applying the same staleness policy VoiceSession already owns for glucose/IOB/
+    /// COB, so `ResponseFormatter` itself never has to reason about time-based freshness.
+    private func resolveSummaryData(_ fetch: RawSummaryFetch) -> SummaryData {
+        let currentDate = now()
+        var data = SummaryData()
+
+        if case .success(let reading)? = fetch.glucose, currentDate.timeIntervalSince(reading.date) <= Self.glucoseStalenessThreshold {
+            data.glucose = reading.mgdl
+        }
+
+        if case .success(let status)? = fetch.deviceStatus {
+            if let iob = status.iob, let iobDate = status.iobDate, currentDate.timeIntervalSince(iobDate) <= Self.glucoseStalenessThreshold {
+                data.iob = iob
+            }
+            if let cob = status.cob, let cobDate = status.cobDate, currentDate.timeIntervalSince(cobDate) <= Self.glucoseStalenessThreshold {
+                data.cob = Int(cob.rounded())
+            }
+            if let predicted = status.predictedValues, !predicted.isEmpty {
+                data.eventualBG = Int(predicted.last!.rounded())
+                // The range covers the lead-in trajectory, not the final "eventual" value
+                // itself — otherwise a low/high eventual reading would skew the spoken range
+                // to include a single endpoint value rather than describing the path to it.
+                let leadIn = predicted.dropLast()
+                if let minValue = leadIn.min(), let maxValue = leadIn.max() {
+                    data.predictedRange = (min: Int(minValue.rounded()), max: Int(maxValue.rounded()))
+                }
+            }
+        }
+
+        if case .success(let date)? = fetch.sensorStartDate {
+            data.sensorAge = date
+        }
+        if case .success(let date)? = fetch.podStartDate {
+            data.podAge = date
+        }
+
+        return data
     }
 }
