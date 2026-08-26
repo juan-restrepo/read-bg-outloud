@@ -74,9 +74,11 @@ final class VoiceSession {
                 self?.speakGlucose(result)
             }
         case .carbs:
-            nightscout.fetchLatestCarbs { [weak self] result in
+            nightscout.fetchRecentCarbs { [weak self] result in
                 guard let self = self else { return }
-                self.speakResult(result, formatter: { ResponseFormatter.format(carbs: $0, now: self.now()) })
+                self.speakResult(result) { readings in
+                    ResponseFormatter.format(carbs: TreatmentClustering.recentCluster(from: readings), now: self.now())
+                }
             }
         case .insulin:
             nightscout.fetchLatestInsulin { [weak self] result in

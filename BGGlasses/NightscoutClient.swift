@@ -5,7 +5,7 @@ struct GlucoseReading {
     let date: Date
 }
 
-struct TreatmentReading {
+struct TreatmentReading: Equatable {
     let amount: Double
     let date: Date
 }
@@ -18,7 +18,7 @@ enum NightscoutError: Error, Equatable {
 
 protocol NightscoutFetching {
     func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void)
-    func fetchLatestCarbs(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void)
+    func fetchRecentCarbs(completion: @escaping (Result<[TreatmentReading], NightscoutError>) -> Void)
     func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void)
 }
 
@@ -61,8 +61,31 @@ final class NightscoutClient: NightscoutFetching {
         }
     }
 
-    func fetchLatestCarbs(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void) {
-        fetchTreatment(findField: "carbs", valueKeyPath: \.carbs, completion: completion)
+    /// Fetches up to the 10 most recent carb-having treatments (most-recent-first, as
+    /// Nightscout returns them) so the caller can cluster nearby entries into one meal
+    /// rather than only ever seeing the single latest one. A treatment missing a usable
+    /// carbs value or an unparseable date is skipped rather than failing the whole
+    /// request — one malformed old entry shouldn't take down an otherwise-good response.
+    func fetchRecentCarbs(completion: @escaping (Result<[TreatmentReading], NightscoutError>) -> Void) {
+        let query = "find[carbs][$exists]=true&count=10&token=\(encodedToken)"
+        performRequest(path: "/api/v1/treatments.json", query: query) { (result: Result<[TreatmentDTO], NightscoutError>) in
+            switch result {
+            case .success(let treatments):
+                let readings: [TreatmentReading] = treatments.compactMap { dto in
+                    guard let amount = dto.carbs, let date = Self.isoFormatter.date(from: dto.created_at) else {
+                        return nil
+                    }
+                    return TreatmentReading(amount: amount, date: date)
+                }
+                guard !readings.isEmpty else {
+                    completion(.failure(.noData))
+                    return
+                }
+                completion(.success(readings))
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
     }
 
     func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void) {

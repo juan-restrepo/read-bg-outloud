@@ -27,13 +27,13 @@ final class FakeSpeechRecognizer: SpeechRecognizing {
 
 final class FakeNightscoutFetching: NightscoutFetching {
     var glucoseResult: Result<GlucoseReading, NightscoutError> = .failure(.noData)
-    var carbsResult: Result<TreatmentReading, NightscoutError> = .failure(.noData)
+    var carbsResult: Result<[TreatmentReading], NightscoutError> = .failure(.noData)
     var insulinResult: Result<TreatmentReading, NightscoutError> = .failure(.noData)
 
     func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void) {
         completion(glucoseResult)
     }
-    func fetchLatestCarbs(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void) {
+    func fetchRecentCarbs(completion: @escaping (Result<[TreatmentReading], NightscoutError>) -> Void) {
         completion(carbsResult)
     }
     func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void) {
@@ -214,5 +214,78 @@ final class VoiceSessionTests: XCTestCase {
         recognizer.emit("hey julian blood sugar")
 
         XCTAssertEqual(speaker.spoken, ["Julian's blood sugar is 118, checked 20 minutes ago."])
+    }
+
+    // MARK: - Carbs clustering integration
+
+    func testSingleCarbsEntrySpeaksSingleEntryPhrasing() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.carbsResult = .success([
+            TreatmentReading(amount: 45, date: now.addingTimeInterval(-10 * 60))
+        ])
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(
+            recognizer: recognizer,
+            dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"),
+            nightscout: nightscout,
+            speaker: speaker,
+            now: { now }
+        )
+
+        try! session.start()
+        recognizer.emit("hey julian carbs")
+
+        XCTAssertEqual(speaker.spoken, ["Julian's last carbs entry was 45 grams, 10 minutes ago."])
+    }
+
+    func testClusteredCarbsEntriesSpeakFullBreakdown() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        // Within the 20-minute clustering window, most-recent-first as Nightscout returns them.
+        nightscout.carbsResult = .success([
+            TreatmentReading(amount: 15, date: now.addingTimeInterval(-5 * 60)),
+            TreatmentReading(amount: 45, date: now.addingTimeInterval(-10 * 60))
+        ])
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(
+            recognizer: recognizer,
+            dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"),
+            nightscout: nightscout,
+            speaker: speaker,
+            now: { now }
+        )
+
+        try! session.start()
+        recognizer.emit("hey julian carbs")
+
+        XCTAssertEqual(speaker.spoken.count, 1)
+        XCTAssertTrue(speaker.spoken[0].hasPrefix("Julian's had 2 carb entries:"))
+        XCTAssertTrue(speaker.spoken[0].contains("60 grams total"))
+    }
+
+    func testCarbsEntriesOutsideClusterWindowOnlySpeakTheRecentOne() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.carbsResult = .success([
+            TreatmentReading(amount: 15, date: now.addingTimeInterval(-5 * 60)),
+            TreatmentReading(amount: 45, date: now.addingTimeInterval(-3 * 60 * 60)) // 3 hours earlier, outside the window
+        ])
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(
+            recognizer: recognizer,
+            dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"),
+            nightscout: nightscout,
+            speaker: speaker,
+            now: { now }
+        )
+
+        try! session.start()
+        recognizer.emit("hey julian carbs")
+
+        XCTAssertEqual(speaker.spoken, ["Julian's last carbs entry was 15 grams, 5 minutes ago."])
     }
 }

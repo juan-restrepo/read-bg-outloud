@@ -113,14 +113,14 @@ final class NightscoutClientTests: XCTestCase {
             session: MockURLProtocol.makeSession()
         )
         let expectation = expectation(description: "request captured")
-        client.fetchLatestCarbs { _ in expectation.fulfill() }
+        client.fetchRecentCarbs { _ in expectation.fulfill() }
         wait(for: [expectation], timeout: 1)
 
         let urlString = capturedURL?.absoluteString ?? ""
         XCTAssertTrue(urlString.hasPrefix("https://example-nightscout.example.com/api/v1/treatments.json?"), urlString)
     }
 
-    func testFetchLatestCarbsSuccess() {
+    func testFetchRecentCarbsSuccess() {
         let json = """
         [{"carbs": 45, "insulin": 3.2, "created_at": "2026-08-21T09:30:00.000Z"}]
         """.data(using: .utf8)!
@@ -130,12 +130,97 @@ final class NightscoutClientTests: XCTestCase {
         }
         let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
         let expectation = expectation(description: "fetch carbs")
-        client.fetchLatestCarbs { result in
+        client.fetchRecentCarbs { result in
             switch result {
-            case .success(let reading):
-                XCTAssertEqual(reading.amount, 45)
+            case .success(let readings):
+                XCTAssertEqual(readings.count, 1)
+                XCTAssertEqual(readings[0].amount, 45)
             case .failure(let error):
                 XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchRecentCarbsRequestsCountOfTen() {
+        var capturedURL: URL?
+        MockURLProtocol.requestHandler = { request in
+            capturedURL = request.url
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, "[]".data(using: .utf8)!, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "request captured")
+        client.fetchRecentCarbs { _ in expectation.fulfill() }
+        wait(for: [expectation], timeout: 1)
+
+        XCTAssertTrue((capturedURL?.absoluteString ?? "").contains("count=10"))
+    }
+
+    func testFetchRecentCarbsReturnsMultipleEntriesMostRecentFirst() {
+        let json = """
+        [
+            {"carbs": 15, "created_at": "2026-08-21T09:35:00.000Z"},
+            {"carbs": 45, "created_at": "2026-08-21T09:30:00.000Z"}
+        ]
+        """.data(using: .utf8)!
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, json, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "fetch multiple carbs")
+        client.fetchRecentCarbs { result in
+            switch result {
+            case .success(let readings):
+                XCTAssertEqual(readings.map(\.amount), [15, 45])
+            case .failure(let error):
+                XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchRecentCarbsSkipsEntriesMissingCarbsOrAnUnparseableDate() {
+        let json = """
+        [
+            {"carbs": 15, "created_at": "2026-08-21T09:35:00.000Z"},
+            {"insulin": 3.2, "created_at": "2026-08-21T09:32:00.000Z"},
+            {"carbs": 45, "created_at": "not-a-date"},
+            {"carbs": 20, "created_at": "2026-08-21T09:30:00.000Z"}
+        ]
+        """.data(using: .utf8)!
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, json, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "fetch carbs skipping malformed entries")
+        client.fetchRecentCarbs { result in
+            switch result {
+            case .success(let readings):
+                XCTAssertEqual(readings.map(\.amount), [15, 20])
+            case .failure(let error):
+                XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchRecentCarbsNoData() {
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, "[]".data(using: .utf8)!, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "no carbs data")
+        client.fetchRecentCarbs { result in
+            guard case .failure(.noData) = result else {
+                XCTFail("Expected .noData, got \(result)")
+                return
             }
             expectation.fulfill()
         }
