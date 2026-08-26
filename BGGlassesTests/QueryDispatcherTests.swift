@@ -50,6 +50,41 @@ final class QueryDispatcherTests: XCTestCase {
         XCTAssertEqual(recognized, [.carbs, .insulin])
     }
 
+    /// Regression test for C1. `SFSpeechRecognizer` reports partial results as one
+    /// cumulative, ever-growing transcript, so the words that triggered a dispatch stay in
+    /// every later partial result (including the app's own spoken reply, picked back up by
+    /// the mic). Matching with `.contains()` on that string must not re-fire the same query
+    /// over and over.
+    func testGrowingTranscriptDispatchesOnlyOnce() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        let t0 = Date(timeIntervalSince1970: 0)
+        dispatcher.processTranscript("hey julian", now: t0)
+        dispatcher.processTranscript("hey julian blood sugar", now: t0.addingTimeInterval(1))
+        dispatcher.processTranscript("hey julian blood sugar thanks", now: t0.addingTimeInterval(2))
+        dispatcher.processTranscript("hey julian blood sugar thanks what time is it", now: t0.addingTimeInterval(3))
+
+        XCTAssertEqual(recognized, [.glucose])
+    }
+
+    /// The flip side of the test above: once the recognition task is restarted the
+    /// transcript really is fresh, and a brand new utterance must still dispatch.
+    func testFreshTranscriptAfterDispatchStillDispatches() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        let t0 = Date(timeIntervalSince1970: 0)
+        dispatcher.processTranscript("hey julian blood sugar", now: t0)
+        dispatcher.processTranscript("hey julian blood sugar thanks", now: t0.addingTimeInterval(1))
+        // Recognition task restarted — transcript starts over from empty.
+        dispatcher.processTranscript("hey julian insulin", now: t0.addingTimeInterval(30))
+
+        XCTAssertEqual(recognized, [.glucose, .insulin])
+    }
+
     func testMatchingIsCaseInsensitive() {
         let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
         var recognized: [QueryType] = []

@@ -3,11 +3,21 @@ import XCTest
 
 final class FakeSpeechRecognizer: SpeechRecognizing {
     var onTranscript: ((String) -> Void)?
+    var onListeningFailed: ((Error) -> Void)?
     var startCalled = false
     var stopCalled = false
-    func start() throws { startCalled = true }
-    func stop() { stopCalled = true }
+    var startCount = 0
+    var stopCount = 0
+    func start() throws {
+        startCalled = true
+        startCount += 1
+    }
+    func stop() {
+        stopCalled = true
+        stopCount += 1
+    }
     func emit(_ transcript: String) { onTranscript?(transcript) }
+    func failListening(_ error: Error) { onListeningFailed?(error) }
 }
 
 final class FakeNightscoutFetching: NightscoutFetching {
@@ -84,5 +94,103 @@ final class VoiceSessionTests: XCTestCase {
 
         session.stop()
         XCTAssertTrue(recognizer.stopCalled)
+    }
+
+    // MARK: - Fix 1 (C1): recognition restarts after each dispatch
+
+    func testDispatchRestartsRecognizerSoTranscriptResets() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: Date()))
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: FakeSpeaker())
+
+        try! session.start()
+        XCTAssertEqual(recognizer.startCount, 1)
+        XCTAssertEqual(recognizer.stopCount, 0)
+
+        recognizer.emit("hey julian blood sugar")
+
+        // The recognition task is torn down and rebuilt so the next utterance starts from
+        // an empty transcript instead of the ever-growing one that caused re-dispatch loops.
+        XCTAssertEqual(recognizer.stopCount, 1)
+        XCTAssertEqual(recognizer.startCount, 2)
+    }
+
+    // MARK: - Fix 2 (C2): listening failures surface
+
+    func testListeningFailureIsForwarded() {
+        let recognizer = FakeSpeechRecognizer()
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: FakeNightscoutFetching(), speaker: FakeSpeaker())
+
+        var received: Error?
+        session.onListeningFailed = { received = $0 }
+        recognizer.failListening(SpeechRecognitionError.onDeviceRecognitionUnavailable)
+
+        XCTAssertEqual(received as? SpeechRecognitionError, .onDeviceRecognitionUnavailable)
+    }
+
+    // MARK: - Fix 7 (I7): stale glucose readings
+
+    func testFreshGlucoseReadingIsSpokenNormally() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: now.addingTimeInterval(-6 * 60)))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(
+            recognizer: recognizer,
+            dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"),
+            nightscout: nightscout,
+            speaker: speaker,
+            now: { now }
+        )
+
+        try! session.start()
+        recognizer.emit("hey julian blood sugar")
+
+        XCTAssertEqual(speaker.spoken, ["Julian's blood sugar is 118, checked 6 minutes ago."])
+    }
+
+    func testStaleGlucoseReadingSpeaksNoDataFallback() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        // 12 hours old — well past the 20 minute threshold.
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: now.addingTimeInterval(-12 * 60 * 60)))
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(
+            recognizer: recognizer,
+            dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"),
+            nightscout: nightscout,
+            speaker: speaker,
+            now: { now }
+        )
+
+        try! session.start()
+        recognizer.emit("hey julian blood sugar")
+
+        XCTAssertEqual(speaker.spoken, ["No recent reading available."])
+    }
+
+    func testGlucoseReadingExactlyAtThresholdIsStillSpoken() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        let now = Date(timeIntervalSince1970: 100_000)
+        nightscout.glucoseResult = .success(
+            GlucoseReading(mgdl: 118, date: now.addingTimeInterval(-VoiceSession.glucoseStalenessThreshold))
+        )
+        let speaker = FakeSpeaker()
+        let session = VoiceSession(
+            recognizer: recognizer,
+            dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"),
+            nightscout: nightscout,
+            speaker: speaker,
+            now: { now }
+        )
+
+        try! session.start()
+        recognizer.emit("hey julian blood sugar")
+
+        XCTAssertEqual(speaker.spoken, ["Julian's blood sugar is 118, checked 20 minutes ago."])
     }
 }

@@ -57,6 +57,12 @@ final class ViewController: UIViewController {
         let recognizer = SpeechRecognitionEngine()
         let speaker = TextToSpeechOutput()
         let session = VoiceSession(recognizer: recognizer, dispatcher: dispatcher, nightscout: nightscout, speaker: speaker)
+        session.onListeningFailed = { [weak self] error in
+            guard let self = self else { return }
+            self.voiceSession = nil
+            self.statusLabel.text = "Stopped: \(error.localizedDescription)"
+            self.toggleButton.setTitle("Start Listening", for: .normal)
+        }
 
         do {
             try session.start()

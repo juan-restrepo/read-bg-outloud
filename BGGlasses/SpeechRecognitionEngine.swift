@@ -3,16 +3,36 @@ import Speech
 
 enum SpeechRecognitionError: Error {
     case recognizerUnavailable
+    case onDeviceRecognitionUnavailable
     case authorizationDenied
+}
+
+extension SpeechRecognitionError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .recognizerUnavailable:
+            return "Speech recognition isn't available on this device."
+        case .onDeviceRecognitionUnavailable:
+            return "This device doesn't support on-device speech recognition."
+        case .authorizationDenied:
+            return "Microphone or speech recognition access wasn't granted."
+        }
+    }
 }
 
 final class SpeechRecognitionEngine: SpeechRecognizing {
     var onTranscript: ((String) -> Void)?
+    var onListeningFailed: ((Error) -> Void)?
 
     private let recognizer: SFSpeechRecognizer?
     private let audioEngine = AVAudioEngine()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+
+    /// Bumped by every `start()` and `stop()`. A recognition task's completion closure
+    /// captures the generation it was created in and ignores itself once that no longer
+    /// matches, so a cancelled task's trailing callback can't restart us into a loop.
+    private var generation = 0
 
     init(locale: Locale = Locale(identifier: "en-US")) {
         recognizer = SFSpeechRecognizer(locale: locale)
@@ -23,11 +43,17 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
             throw SpeechRecognitionError.recognizerUnavailable
         }
 
+        // requiresOnDeviceRecognition is set below; without the model present that would
+        // make start() succeed while every recognition attempt silently failed.
+        guard recognizer.supportsOnDeviceRecognition else {
+            throw SpeechRecognitionError.onDeviceRecognitionUnavailable
+        }
+
         switch SFSpeechRecognizer.authorizationStatus() {
         case .authorized:
             break
         case .notDetermined:
-            SFSpeechRecognizer.requestAuthorization { _ in }
+            requestPermissions()
             throw SpeechRecognitionError.authorizationDenied
         case .denied, .restricted:
             throw SpeechRecognitionError.authorizationDenied
@@ -41,7 +67,17 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
         // SDK and the CI Xcode 26/iOS 26 SDK (where it's deprecated but not removed).
         // allowBluetoothHFP was introduced alongside that iOS 26 deprecation and isn't
         // present in the iOS 17 SDK, so using it here would break local builds.
-        try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetooth, .duckOthers])
+        //
+        // .voiceChat (not .measurement) enables Apple's voice-processing I/O: echo
+        // cancellation and AGC. Echo cancellation matters here because we speak the reply
+        // through the same route we're listening on, and AGC/noise suppression help in the
+        // wind/road noise the app is designed for. .defaultToSpeaker keeps TTS on the
+        // loudspeaker rather than the earpiece receiver when no accessory is connected.
+        try audioSession.setCategory(
+            .playAndRecord,
+            mode: .voiceChat,
+            options: [.allowBluetooth, .defaultToSpeaker, .duckOthers]
+        )
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
 
         NotificationCenter.default.addObserver(
@@ -65,13 +101,27 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
         audioEngine.prepare()
         try audioEngine.start()
 
-        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, _ in
-            guard let self = self, let result = result else { return }
-            self.onTranscript?(result.bestTranscription.formattedString)
+        generation += 1
+        let taskGeneration = generation
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self = self, taskGeneration == self.generation else { return }
+
+            if let result = result {
+                self.onTranscript?(result.bestTranscription.formattedString)
+            }
+
+            // A recognition task ends on error, on the audio duration limit, or on
+            // finalization. Nothing else restarts it, so without this the audio engine
+            // would keep running while recognition had silently stopped.
+            if error != nil || result?.isFinal == true {
+                self.restartAfterTaskEnded(dueTo: error)
+            }
         }
     }
 
     func stop() {
+        generation += 1
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
         recognitionRequest?.endAudio()
@@ -79,6 +129,36 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
         recognitionRequest = nil
         recognitionTask = nil
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
+    }
+
+    private func restartAfterTaskEnded(dueTo error: Error?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.stop()
+            do {
+                try self.start()
+            } catch let startError {
+                self.onListeningFailed?(error ?? startError)
+            }
+        }
+    }
+
+    /// Proactively ask for both permissions the session needs, then retry on a grant.
+    ///
+    /// Best effort: `start()` keeps its synchronous `throws` contract, so there is no
+    /// caller waiting on this. If the object graph is still alive when the user grants
+    /// access, listening comes up on its own; otherwise the next tap succeeds.
+    private func requestPermissions() {
+        if AVAudioApplication.shared.recordPermission == .undetermined {
+            AVAudioApplication.requestRecordPermission { _ in }
+        }
+
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            guard status == .authorized else { return }
+            DispatchQueue.main.async {
+                try? self?.start()
+            }
+        }
     }
 
     @objc private func handleInterruption(_ notification: Notification) {
@@ -90,7 +170,11 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
 
         if type == .ended {
             stop()
-            try? start()
+            do {
+                try start()
+            } catch {
+                onListeningFailed?(error)
+            }
         }
     }
 }
