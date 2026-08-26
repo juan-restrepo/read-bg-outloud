@@ -43,12 +43,12 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
             throw SpeechRecognitionError.recognizerUnavailable
         }
 
-        // requiresOnDeviceRecognition is set below; without the model present that would
-        // make start() succeed while every recognition attempt silently failed.
-        guard recognizer.supportsOnDeviceRecognition else {
-            throw SpeechRecognitionError.onDeviceRecognitionUnavailable
-        }
-
+        // Authorization must be checked (and requested) before the on-device capability
+        // guard below: supportsOnDeviceRecognition is known to report false until the
+        // on-device model assets are provisioned, and provisioning is tied to the app
+        // having been authorized and having exercised the recognizer at least once. Checking
+        // capability first would mean start() throws before the permission prompt ever has a
+        // chance to appear, even on a fully capable device.
         switch SFSpeechRecognizer.authorizationStatus() {
         case .authorized:
             break
@@ -59,6 +59,12 @@ final class SpeechRecognitionEngine: SpeechRecognizing {
             throw SpeechRecognitionError.authorizationDenied
         @unknown default:
             throw SpeechRecognitionError.authorizationDenied
+        }
+
+        // requiresOnDeviceRecognition is set below; without the model present that would
+        // make start() succeed while every recognition attempt silently failed.
+        guard recognizer.supportsOnDeviceRecognition else {
+            throw SpeechRecognitionError.onDeviceRecognitionUnavailable
         }
 
         let audioSession = AVAudioSession.sharedInstance()
