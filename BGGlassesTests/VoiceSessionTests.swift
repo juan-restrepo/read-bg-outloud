@@ -8,9 +8,14 @@ final class FakeSpeechRecognizer: SpeechRecognizing {
     var stopCalled = false
     var startCount = 0
     var stopCount = 0
+    /// When set, the Nth call to start() (1-indexed) throws this error instead of succeeding.
+    var failStartOnCall: (count: Int, error: Error)?
     func start() throws {
         startCalled = true
         startCount += 1
+        if let failure = failStartOnCall, failure.count == startCount {
+            throw failure.error
+        }
     }
     func stop() {
         stopCalled = true
@@ -127,6 +132,23 @@ final class VoiceSessionTests: XCTestCase {
         recognizer.failListening(SpeechRecognitionError.onDeviceRecognitionUnavailable)
 
         XCTAssertEqual(received as? SpeechRecognitionError, .onDeviceRecognitionUnavailable)
+    }
+
+    func testFailedRestartAfterDispatchIsForwardedToOnListeningFailed() {
+        let recognizer = FakeSpeechRecognizer()
+        let nightscout = FakeNightscoutFetching()
+        nightscout.glucoseResult = .success(GlucoseReading(mgdl: 118, date: Date()))
+        let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: FakeSpeaker())
+
+        try! session.start()
+        // The restart inside handle(_:) is the 2nd start() call; make it throw.
+        recognizer.failStartOnCall = (count: 2, error: SpeechRecognitionError.recognizerUnavailable)
+
+        var received: Error?
+        session.onListeningFailed = { received = $0 }
+        recognizer.emit("hey julian blood sugar")
+
+        XCTAssertEqual(received as? SpeechRecognitionError, .recognizerUnavailable)
     }
 
     // MARK: - Fix 7 (I7): stale glucose readings

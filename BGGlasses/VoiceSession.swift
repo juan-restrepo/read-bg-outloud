@@ -88,7 +88,11 @@ final class VoiceSession {
 
     private func restartRecognizer() {
         recognizer.stop()
-        try? recognizer.start()
+        do {
+            try recognizer.start()
+        } catch {
+            onListeningFailed?(error)
+        }
     }
 
     private func speakGlucose(_ result: Result<GlucoseReading, NightscoutError>) {
