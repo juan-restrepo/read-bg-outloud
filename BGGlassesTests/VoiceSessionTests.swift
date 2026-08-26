@@ -29,6 +29,7 @@ final class FakeNightscoutFetching: NightscoutFetching {
     var glucoseResult: Result<GlucoseReading, NightscoutError> = .failure(.noData)
     var carbsResult: Result<[TreatmentReading], NightscoutError> = .failure(.noData)
     var insulinResult: Result<TreatmentReading, NightscoutError> = .failure(.noData)
+    var deviceStatusResult: Result<DeviceStatus, NightscoutError> = .failure(.noData)
 
     func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void) {
         completion(glucoseResult)
@@ -38,6 +39,9 @@ final class FakeNightscoutFetching: NightscoutFetching {
     }
     func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void) {
         completion(insulinResult)
+    }
+    func fetchDeviceStatus(completion: @escaping (Result<DeviceStatus, NightscoutError>) -> Void) {
+        completion(deviceStatusResult)
     }
 }
 

@@ -248,4 +248,102 @@ final class NightscoutClientTests: XCTestCase {
         }
         wait(for: [expectation], timeout: 1)
     }
+
+    func testFetchDeviceStatusSuccess() {
+        let json = """
+        [{"loop":{"iob":{"iob":0.75,"timestamp":"2026-08-26T18:55:00Z"},"cob":{"cob":12,"timestamp":"2026-08-26T18:50:00Z"},"predicted":{"values":[174,190,209]}}}]
+        """.data(using: .utf8)!
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, json, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "fetch device status")
+        client.fetchDeviceStatus { result in
+            switch result {
+            case .success(let status):
+                XCTAssertEqual(status.iob, 0.75)
+                XCTAssertEqual(status.cob, 12)
+                XCTAssertEqual(status.predictedValues, [174, 190, 209])
+                XCTAssertNotNil(status.iobDate)
+                XCTAssertNotNil(status.cobDate)
+            case .failure(let error):
+                XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchDeviceStatusParsesTimestampsWithoutFractionalSeconds() {
+        // Real devicestatus timestamps look like "2026-08-26T18:55:00Z" — no ".000" —
+        // unlike treatments' created_at, which always includes fractional seconds.
+        let json = """
+        [{"loop":{"iob":{"iob":0.75,"timestamp":"2026-08-26T18:55:00Z"}}}]
+        """.data(using: .utf8)!
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, json, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "parses timestamp without fractional seconds")
+        client.fetchDeviceStatus { result in
+            switch result {
+            case .success(let status):
+                var components = DateComponents()
+                components.year = 2026; components.month = 8; components.day = 26
+                components.hour = 18; components.minute = 55; components.second = 0
+                components.timeZone = TimeZone(identifier: "UTC")
+                let expected = Calendar(identifier: .gregorian).date(from: components)!
+                XCTAssertEqual(status.iobDate, expected)
+            case .failure(let error):
+                XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchDeviceStatusMissingLoopFieldIsNoData() {
+        let json = "[{}]".data(using: .utf8)!
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, json, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "missing loop field")
+        client.fetchDeviceStatus { result in
+            guard case .failure(.noData) = result else {
+                XCTFail("Expected .noData, got \(result)")
+                return
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchDeviceStatusPartiallyPopulatedLoopFieldStillSucceeds() {
+        // iob present, cob and predicted missing — should still succeed with nils for the rest.
+        let json = """
+        [{"loop":{"iob":{"iob":0.5,"timestamp":"2026-08-26T18:55:00Z"}}}]
+        """.data(using: .utf8)!
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, json, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "partial loop field")
+        client.fetchDeviceStatus { result in
+            switch result {
+            case .success(let status):
+                XCTAssertEqual(status.iob, 0.5)
+                XCTAssertNil(status.cob)
+                XCTAssertNil(status.predictedValues)
+            case .failure(let error):
+                XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
 }

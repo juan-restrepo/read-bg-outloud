@@ -10,6 +10,14 @@ struct TreatmentReading: Equatable {
     let date: Date
 }
 
+struct DeviceStatus {
+    let iob: Double?
+    let iobDate: Date?
+    let cob: Double?
+    let cobDate: Date?
+    let predictedValues: [Double]?
+}
+
 enum NightscoutError: Error, Equatable {
     case network(String)
     case noData
@@ -20,6 +28,7 @@ protocol NightscoutFetching {
     func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void)
     func fetchRecentCarbs(completion: @escaping (Result<[TreatmentReading], NightscoutError>) -> Void)
     func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void)
+    func fetchDeviceStatus(completion: @escaping (Result<DeviceStatus, NightscoutError>) -> Void)
 }
 
 private struct GlucoseEntryDTO: Decodable {
@@ -31,6 +40,30 @@ private struct TreatmentDTO: Decodable {
     let carbs: Double?
     let insulin: Double?
     let created_at: String
+}
+
+private struct DeviceStatusDTO: Decodable {
+    let loop: LoopDTO?
+}
+
+private struct LoopDTO: Decodable {
+    let iob: IOBDTO?
+    let cob: COBDTO?
+    let predicted: PredictedDTO?
+}
+
+private struct IOBDTO: Decodable {
+    let iob: Double
+    let timestamp: String
+}
+
+private struct COBDTO: Decodable {
+    let cob: Double
+    let timestamp: String
+}
+
+private struct PredictedDTO: Decodable {
+    let values: [Double]
 }
 
 final class NightscoutClient: NightscoutFetching {
@@ -72,7 +105,7 @@ final class NightscoutClient: NightscoutFetching {
             switch result {
             case .success(let treatments):
                 let readings: [TreatmentReading] = treatments.compactMap { dto in
-                    guard let amount = dto.carbs, let date = Self.isoFormatter.date(from: dto.created_at) else {
+                    guard let amount = dto.carbs, let date = Self.parseISO8601(dto.created_at) else {
                         return nil
                     }
                     return TreatmentReading(amount: amount, date: date)
@@ -92,6 +125,32 @@ final class NightscoutClient: NightscoutFetching {
         fetchTreatment(findField: "insulin", valueKeyPath: \.insulin, completion: completion)
     }
 
+    /// One request serves IOB, COB, and Loop's predicted-BG forecast (eventual/predicted
+    /// range) — they all live in the same devicestatus document and represent the same
+    /// moment in Loop's cycle, so this is one fetch rather than three.
+    func fetchDeviceStatus(completion: @escaping (Result<DeviceStatus, NightscoutError>) -> Void) {
+        let query = "count=1&token=\(encodedToken)"
+        performRequest(path: "/api/v1/devicestatus.json", query: query) { (result: Result<[DeviceStatusDTO], NightscoutError>) in
+            switch result {
+            case .success(let statuses):
+                guard let loop = statuses.first?.loop else {
+                    completion(.failure(.noData))
+                    return
+                }
+                let status = DeviceStatus(
+                    iob: loop.iob?.iob,
+                    iobDate: loop.iob.flatMap { Self.parseISO8601($0.timestamp) },
+                    cob: loop.cob?.cob,
+                    cobDate: loop.cob.flatMap { Self.parseISO8601($0.timestamp) },
+                    predictedValues: loop.predicted?.values
+                )
+                completion(.success(status))
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
+    }
+
     private func fetchTreatment(
         findField: String,
         valueKeyPath: KeyPath<TreatmentDTO, Double?>,
@@ -105,7 +164,7 @@ final class NightscoutClient: NightscoutFetching {
                     completion(.failure(.noData))
                     return
                 }
-                guard let date = Self.isoFormatter.date(from: first.created_at) else {
+                guard let date = Self.parseISO8601(first.created_at) else {
                     completion(.failure(.invalidResponse))
                     return
                 }
@@ -138,11 +197,26 @@ final class NightscoutClient: NightscoutFetching {
         return string
     }
 
-    private static let isoFormatter: ISO8601DateFormatter = {
+    private static let isoFormatterWithFractionalSeconds: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
+
+    private static let isoFormatterWithoutFractionalSeconds: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    /// Nightscout's timestamp formats aren't consistent across endpoints: treatments'
+    /// `created_at` includes fractional seconds ("...T09:30:00.000Z"), but devicestatus's
+    /// `loop.iob.timestamp`/`loop.cob.timestamp` don't ("...T18:55:00Z") — confirmed against
+    /// a real devicestatus sample. Try the stricter format first, then the more lenient one,
+    /// rather than picking one and silently failing to parse the other endpoint's dates.
+    private static func parseISO8601(_ string: String) -> Date? {
+        isoFormatterWithFractionalSeconds.date(from: string) ?? isoFormatterWithoutFractionalSeconds.date(from: string)
+    }
 
     private func performRequest<T: Decodable>(
         path: String,
