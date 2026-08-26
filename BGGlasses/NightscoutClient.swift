@@ -29,6 +29,8 @@ protocol NightscoutFetching {
     func fetchRecentCarbs(completion: @escaping (Result<[TreatmentReading], NightscoutError>) -> Void)
     func fetchLatestInsulin(completion: @escaping (Result<TreatmentReading, NightscoutError>) -> Void)
     func fetchDeviceStatus(completion: @escaping (Result<DeviceStatus, NightscoutError>) -> Void)
+    func fetchSensorStartDate(completion: @escaping (Result<Date, NightscoutError>) -> Void)
+    func fetchPodStartDate(completion: @escaping (Result<Date, NightscoutError>) -> Void)
 }
 
 private struct GlucoseEntryDTO: Decodable {
@@ -71,12 +73,14 @@ final class NightscoutClient: NightscoutFetching {
     private let apiToken: String
     private let session: URLSession
     private let timeout: TimeInterval
+    private let now: () -> Date
 
-    init(baseURL: URL, apiToken: String, session: URLSession = .shared, timeout: TimeInterval = 15) {
+    init(baseURL: URL, apiToken: String, session: URLSession = .shared, timeout: TimeInterval = 15, now: @escaping () -> Date = Date.init) {
         self.baseURLString = Self.normalized(baseURL)
         self.apiToken = apiToken
         self.session = session
         self.timeout = timeout
+        self.now = now
     }
 
     func fetchLatestGlucose(completion: @escaping (Result<GlucoseReading, NightscoutError>) -> Void) {
@@ -175,14 +179,49 @@ final class NightscoutClient: NightscoutFetching {
         }
     }
 
-    private static let tokenAllowedCharacters: CharacterSet = {
+    func fetchSensorStartDate(completion: @escaping (Result<Date, NightscoutError>) -> Void) {
+        fetchTreatmentDate(eventType: "Sensor Start", completion: completion)
+    }
+
+    func fetchPodStartDate(completion: @escaping (Result<Date, NightscoutError>) -> Void) {
+        fetchTreatmentDate(eventType: "Site Change", completion: completion)
+    }
+
+    /// Nightscout's /treatments API defaults to only the last 2 days when no explicit date
+    /// range is given — confirmed against Nightscout's own documentation and reproduced live:
+    /// a genuine "Sensor Start" treatment, spelled exactly as expected, was invisible to
+    /// `find[eventType]=Sensor Start&count=1` alone purely because it was 4+ days old. An
+    /// explicit 60-day lookback comfortably covers both a sensor's ~10-day life and a pod's
+    /// ~3-day life even if a change is running late.
+    private func fetchTreatmentDate(eventType: String, completion: @escaping (Result<Date, NightscoutError>) -> Void) {
+        let currentDate = now()
+        let sixtyDaysAgo = currentDate.addingTimeInterval(-60 * 24 * 60 * 60)
+        let encodedEventType = eventType.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowedCharacters) ?? eventType
+        let gte = Self.isoFormatterWithFractionalSeconds.string(from: sixtyDaysAgo)
+        let lte = Self.isoFormatterWithFractionalSeconds.string(from: currentDate)
+        let query = "find[eventType]=\(encodedEventType)&find[created_at][$gte]=\(gte)&find[created_at][$lte]=\(lte)&count=1&token=\(encodedToken)"
+        performRequest(path: "/api/v1/treatments.json", query: query) { (result: Result<[TreatmentDTO], NightscoutError>) in
+            switch result {
+            case .success(let treatments):
+                guard let first = treatments.first, let date = Self.parseISO8601(first.created_at) else {
+                    completion(.failure(.noData))
+                    return
+                }
+                completion(.success(date))
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
+    }
+
+    private static let queryValueAllowedCharacters: CharacterSet = {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&=+;?")
         return allowed
     }()
 
     private var encodedToken: String {
-        apiToken.addingPercentEncoding(withAllowedCharacters: Self.tokenAllowedCharacters) ?? apiToken
+        apiToken.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowedCharacters) ?? apiToken
     }
 
     /// Trailing slashes are easy to end up with when a URL is pasted from a browser

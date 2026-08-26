@@ -1,6 +1,13 @@
 import XCTest
 @testable import BGGlasses
 
+private extension ISO8601DateFormatter {
+    func apply(_ configure: (ISO8601DateFormatter) -> Void) -> ISO8601DateFormatter {
+        configure(self)
+        return self
+    }
+}
+
 final class NightscoutClientTests: XCTestCase {
     func testFetchLatestGlucoseSuccess() {
         let json = """
@@ -341,6 +348,97 @@ final class NightscoutClientTests: XCTestCase {
                 XCTAssertNil(status.predictedValues)
             case .failure(let error):
                 XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchSensorStartDateSuccess() {
+        let json = """
+        [{"eventType":"Sensor Start","created_at":"2026-08-22T17:32:46.000Z"}]
+        """.data(using: .utf8)!
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, json, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "fetch sensor start date")
+        client.fetchSensorStartDate { result in
+            switch result {
+            case .success(let date):
+                var components = DateComponents()
+                components.year = 2026; components.month = 8; components.day = 22
+                components.hour = 17; components.minute = 32; components.second = 46
+                components.timeZone = TimeZone(identifier: "UTC")
+                let expected = Calendar(identifier: .gregorian).date(from: components)!
+                XCTAssertEqual(date, expected)
+            case .failure(let error):
+                XCTFail("Expected success, got \(error)")
+            }
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1)
+    }
+
+    func testFetchSensorStartDateEncodesEventTypeSpaceAndIncludesDateRange() {
+        var capturedURL: URL?
+        MockURLProtocol.requestHandler = { request in
+            capturedURL = request.url
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, "[]".data(using: .utf8)!, nil)
+        }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let client = NightscoutClient(
+            baseURL: URL(string: "https://example-nightscout.example.com")!,
+            apiToken: "abc123",
+            session: MockURLProtocol.makeSession(),
+            now: { now }
+        )
+        let expectation = expectation(description: "request captured")
+        client.fetchSensorStartDate { _ in expectation.fulfill() }
+        wait(for: [expectation], timeout: 1)
+
+        let urlString = capturedURL?.absoluteString ?? ""
+        XCTAssertTrue(urlString.contains("Sensor%20Start"), "Expected the space in the eventType to be percent-encoded: \(urlString)")
+        XCTAssertTrue(urlString.contains("find[created_at][$gte]="), urlString)
+        XCTAssertTrue(urlString.contains("find[created_at][$lte]="), urlString)
+
+        // The $gte bound should be 60 days before the injected "now".
+        let sixtyDaysAgo = now.addingTimeInterval(-60 * 24 * 60 * 60)
+        let expectedGte = ISO8601DateFormatter().apply {
+            $0.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        }.string(from: sixtyDaysAgo)
+        XCTAssertTrue(urlString.contains(expectedGte), "Expected \(expectedGte) in \(urlString)")
+    }
+
+    func testFetchPodStartDateUsesSiteChangeEventType() {
+        var capturedURL: URL?
+        MockURLProtocol.requestHandler = { request in
+            capturedURL = request.url
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, "[]".data(using: .utf8)!, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "request captured")
+        client.fetchPodStartDate { _ in expectation.fulfill() }
+        wait(for: [expectation], timeout: 1)
+
+        let urlString = capturedURL?.absoluteString ?? ""
+        XCTAssertTrue(urlString.contains("Site%20Change"), urlString)
+    }
+
+    func testFetchSensorStartDateNoData() {
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, "[]".data(using: .utf8)!, nil)
+        }
+        let client = NightscoutClient(baseURL: URL(string: "https://example-nightscout.example.com")!, apiToken: "abc123", session: MockURLProtocol.makeSession())
+        let expectation = expectation(description: "no sensor start data")
+        client.fetchSensorStartDate { result in
+            guard case .failure(.noData) = result else {
+                XCTFail("Expected .noData, got \(result)")
+                return
             }
             expectation.fulfill()
         }
