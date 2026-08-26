@@ -108,6 +108,7 @@ platform :ios do
       path: "BGGlasses.xcodeproj",
       profile_name: mapping[app_identifier],
       code_sign_identity: "iPhone Distribution",
+      team_id: TEAMID,
       targets: ["BGGlasses"]
     )
 
