@@ -196,10 +196,9 @@ final class NightscoutClient: NightscoutFetching {
     private func fetchTreatmentDate(eventType: String, completion: @escaping (Result<Date, NightscoutError>) -> Void) {
         let currentDate = now()
         let sixtyDaysAgo = currentDate.addingTimeInterval(-60 * 24 * 60 * 60)
-        let encodedEventType = eventType.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowedCharacters) ?? eventType
         let gte = Self.isoFormatterWithFractionalSeconds.string(from: sixtyDaysAgo)
         let lte = Self.isoFormatterWithFractionalSeconds.string(from: currentDate)
-        let query = "find[eventType]=\(encodedEventType)&find[created_at][$gte]=\(gte)&find[created_at][$lte]=\(lte)&count=1&token=\(encodedToken)"
+        let query = "find[eventType]=\(eventType)&find[created_at][$gte]=\(gte)&find[created_at][$lte]=\(lte)&count=1&token=\(encodedToken)"
         performRequest(path: "/api/v1/treatments.json", query: query) { (result: Result<[TreatmentDTO], NightscoutError>) in
             switch result {
             case .success(let treatments):

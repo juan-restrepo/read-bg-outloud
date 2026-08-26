@@ -401,8 +401,8 @@ final class NightscoutClientTests: XCTestCase {
 
         let urlString = capturedURL?.absoluteString ?? ""
         XCTAssertTrue(urlString.contains("Sensor%20Start"), "Expected the space in the eventType to be percent-encoded: \(urlString)")
-        XCTAssertTrue(urlString.contains("find[created_at][$gte]="), urlString)
-        XCTAssertTrue(urlString.contains("find[created_at][$lte]="), urlString)
+        XCTAssertTrue(urlString.contains("find%5Bcreated_at%5D%5B$gte%5D="), urlString)
+        XCTAssertTrue(urlString.contains("find%5Bcreated_at%5D%5B$lte%5D="), urlString)
 
         // The $gte bound should be 60 days before the injected "now".
         let sixtyDaysAgo = now.addingTimeInterval(-60 * 24 * 60 * 60)
