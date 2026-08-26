@@ -160,4 +160,41 @@ final class ResponseFormatterTests: XCTestCase {
         let now = date.addingTimeInterval(3600 + 60)
         XCTAssertEqual(ResponseFormatter.format(podAge: date, now: now), "Julian's pod has been on for 1 hour and 1 minute.")
     }
+
+    func testFormatShortSummaryAllPiecesPresent() {
+        let data = SummaryData(glucose: 118, cob: 12, iob: 0.75, eventualBG: 145, sensorAge: nil, podAge: nil, predictedRange: nil)
+        XCTAssertEqual(
+            ResponseFormatter.formatShortSummary(data, now: Date()),
+            "Julian's blood sugar is 118, carbs on board 12 grams, insulin on board 0.75 units, and an eventual blood sugar of 145."
+        )
+    }
+
+    func testFormatShortSummaryMissingPieceIsCalledOutExplicitly() {
+        let data = SummaryData(glucose: 118, cob: nil, iob: 0.75, eventualBG: 145, sensorAge: nil, podAge: nil, predictedRange: nil)
+        XCTAssertEqual(
+            ResponseFormatter.formatShortSummary(data, now: Date()),
+            "Julian's blood sugar is 118, couldn't get his carbs on board, insulin on board 0.75 units, and an eventual blood sugar of 145."
+        )
+    }
+
+    func testFormatFullSummaryAllPiecesPresent() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let podStart = now.addingTimeInterval(-(17 * 3600 + 15 * 60))
+        let sensorStart = now.addingTimeInterval(-(3 * 24 * 3600 + 2 * 3600))
+        let data = SummaryData(glucose: 118, cob: 12, iob: 0.75, eventualBG: 145, sensorAge: sensorStart, podAge: podStart, predictedRange: (min: 174, max: 282))
+        XCTAssertEqual(
+            ResponseFormatter.formatFullSummary(data, now: now),
+            "Julian's blood sugar is 118, carbs on board 12 grams, insulin on board 0.75 units, his pod's been on for 17 hours and 15 minutes, his sensor's been on for 3 days and 2 hours, predicted to range between 174 and 282, and an eventual blood sugar of 145."
+        )
+    }
+
+    func testFormatFullSummaryMultipleMissingPiecesAreEachCalledOut() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let podStart = now.addingTimeInterval(-(17 * 3600 + 15 * 60))
+        let data = SummaryData(glucose: 118, cob: nil, iob: nil, eventualBG: 145, sensorAge: nil, podAge: podStart, predictedRange: (min: 174, max: 282))
+        XCTAssertEqual(
+            ResponseFormatter.formatFullSummary(data, now: now),
+            "Julian's blood sugar is 118, couldn't get his carbs on board, couldn't get his insulin on board, his pod's been on for 17 hours and 15 minutes, couldn't check when his sensor was changed, predicted to range between 174 and 282, and an eventual blood sugar of 145."
+        )
+    }
 }

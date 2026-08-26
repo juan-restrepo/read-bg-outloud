@@ -1,5 +1,15 @@
 import Foundation
 
+struct SummaryData {
+    var glucose: Int? = nil
+    var cob: Int? = nil
+    var iob: Double? = nil
+    var eventualBG: Int? = nil
+    var sensorAge: Date? = nil
+    var podAge: Date? = nil
+    var predictedRange: (min: Int, max: Int)? = nil
+}
+
 enum ResponseFormatter {
     static func format(glucose: GlucoseReading, now: Date = Date()) -> String {
         "Julian's blood sugar is \(glucose.mgdl), checked \(timeDescription(from: glucose.date, now: now))."
@@ -52,6 +62,29 @@ enum ResponseFormatter {
         case .noData:
             return formatNoData()
         }
+    }
+
+    static func formatShortSummary(_ data: SummaryData, now: Date = Date()) -> String {
+        let clauses = [
+            glucoseClause(data.glucose),
+            cobClause(data.cob),
+            iobClause(data.iob),
+            eventualClause(data.eventualBG)
+        ]
+        return "Julian's \(joinedList(clauses))."
+    }
+
+    static func formatFullSummary(_ data: SummaryData, now: Date = Date()) -> String {
+        let clauses = [
+            glucoseClause(data.glucose),
+            cobClause(data.cob),
+            iobClause(data.iob),
+            podAgeClause(data.podAge, now: now),
+            sensorAgeClause(data.sensorAge, now: now),
+            predictedRangeClause(data.predictedRange),
+            eventualClause(data.eventualBG)
+        ]
+        return "Julian's \(joinedList(clauses))."
     }
 
     /// "X minutes ago" under an hour; "H hours and M minutes ago, at h:mm a" at or beyond it,
@@ -130,5 +163,40 @@ enum ResponseFormatter {
 
     private static func formatWholeNumber(_ amount: Double) -> String {
         String(Int(amount.rounded()))
+    }
+
+    private static func glucoseClause(_ glucose: Int?) -> String {
+        guard let glucose = glucose else { return "couldn't check his blood sugar" }
+        return "blood sugar is \(glucose)"
+    }
+
+    private static func cobClause(_ cob: Int?) -> String {
+        guard let cob = cob else { return "couldn't get his carbs on board" }
+        return "carbs on board \(cob) grams"
+    }
+
+    private static func iobClause(_ iob: Double?) -> String {
+        guard let iob = iob else { return "couldn't get his insulin on board" }
+        return "insulin on board \(formatIOBAmount(iob)) units"
+    }
+
+    private static func eventualClause(_ eventualBG: Int?) -> String {
+        guard let eventualBG = eventualBG else { return "couldn't get his eventual blood sugar" }
+        return "an eventual blood sugar of \(eventualBG)"
+    }
+
+    private static func podAgeClause(_ podAge: Date?, now: Date) -> String {
+        guard let podAge = podAge else { return "couldn't check when his pod was changed" }
+        return "his pod's been on for \(hoursAndMinutesDescription(from: podAge, now: now))"
+    }
+
+    private static func sensorAgeClause(_ sensorAge: Date?, now: Date) -> String {
+        guard let sensorAge = sensorAge else { return "couldn't check when his sensor was changed" }
+        return "his sensor's been on for \(daysAndHoursDescription(from: sensorAge, now: now))"
+    }
+
+    private static func predictedRangeClause(_ range: (min: Int, max: Int)?) -> String {
+        guard let range = range else { return "couldn't get his predicted range" }
+        return "predicted to range between \(range.min) and \(range.max)"
     }
 }
