@@ -1,20 +1,124 @@
 default_platform(:ios)
 
-platform :ios do
-  desc "Build and upload to TestFlight"
-  lane :beta do
-    build_app(
-      scheme: "BGGlasses",
-      export_method: "app-store"
-    )
-    upload_to_testflight
-  end
+TEAMID = ENV["TEAMID"]
+GH_PAT = ENV["GH_PAT"]
+GITHUB_REPOSITORY_OWNER = ENV["GITHUB_REPOSITORY_OWNER"]
+FASTLANE_KEY_ID = ENV["FASTLANE_KEY_ID"]
+FASTLANE_ISSUER_ID = ENV["FASTLANE_ISSUER_ID"]
+FASTLANE_KEY = ENV["FASTLANE_KEY"]
 
+def api_key
+  app_store_connect_api_key(
+    key_id: FASTLANE_KEY_ID,
+    issuer_id: FASTLANE_ISSUER_ID,
+    key_content: FASTLANE_KEY
+  )
+end
+
+def app_identifier
+  "com.#{TEAMID}.BGGlasses"
+end
+
+platform :ios do
   desc "Run unit tests on the iOS Simulator"
   lane :test do
     run_tests(
       scheme: "BGGlasses",
       devices: ["iPhone 16"]
+    )
+  end
+
+  desc "Register the app identifier in App Store Connect"
+  lane :identifiers do
+    setup_ci if ENV['CI']
+    api_key
+
+    Spaceship::ConnectAPI::BundleId.find(app_identifier) || Spaceship::ConnectAPI::BundleId.create(
+      name: "BGGlasses",
+      identifier: app_identifier,
+      platform: "IOS"
+    )
+  end
+
+  desc "Provision the Distribution certificate and profile"
+  lane :certs do
+    setup_ci if ENV['CI']
+    ENV["MATCH_READONLY"] = false.to_s
+    api_key
+
+    match(
+      type: "appstore",
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+      app_identifier: [app_identifier]
+    )
+  end
+
+  desc "Validate that secrets and Match-Secrets access are configured correctly"
+  lane :validate_secrets do
+    setup_ci if ENV['CI']
+    ENV["MATCH_READONLY"] = true.to_s
+    api_key
+
+    Spaceship::ConnectAPI::BundleId.find(app_identifier)
+
+    match(
+      type: "appstore",
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+      app_identifier: []
+    )
+  end
+
+  desc "Revoke and recreate the Distribution certificate (manual escape hatch if one expires)"
+  lane :nuke_certs do
+    setup_ci if ENV['CI']
+    ENV["MATCH_READONLY"] = false.to_s
+    api_key
+
+    match_nuke(
+      type: "appstore",
+      team_id: TEAMID,
+      skip_confirmation: true,
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}")
+    )
+  end
+
+  desc "Build the app and upload to TestFlight"
+  lane :beta do
+    setup_ci if ENV['CI']
+    key = api_key
+
+    previous_build_number = latest_testflight_build_number(
+      app_identifier: app_identifier,
+      api_key: key
+    )
+    increment_build_number(
+      xcodeproj: "BGGlasses.xcodeproj",
+      build_number: previous_build_number + 1
+    )
+
+    match(
+      type: "appstore",
+      readonly: true,
+      git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
+      app_identifier: [app_identifier]
+    )
+
+    mapping = Actions.lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]
+    update_code_signing_settings(
+      path: "BGGlasses.xcodeproj",
+      profile_name: mapping[app_identifier],
+      code_sign_identity: "iPhone Distribution",
+      targets: ["BGGlasses"]
+    )
+
+    build_app(
+      scheme: "BGGlasses",
+      export_method: "app-store"
+    )
+
+    upload_to_testflight(
+      api_key: key,
+      skip_waiting_for_build_processing: true
     )
   end
 end
