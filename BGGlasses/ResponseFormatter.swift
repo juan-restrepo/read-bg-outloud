@@ -25,6 +25,22 @@ enum ResponseFormatter {
         "Julian's last insulin dose was \(formatAmount(insulin.amount)) units, \(timeDescription(from: insulin.date, now: now))."
     }
 
+    static func format(iob: TreatmentReading, now: Date = Date()) -> String {
+        "Julian has \(formatIOBAmount(iob.amount)) units of insulin on board, checked \(timeDescription(from: iob.date, now: now))."
+    }
+
+    static func format(cob: TreatmentReading, now: Date = Date()) -> String {
+        "Julian has \(formatWholeNumber(cob.amount)) grams of carbs on board, checked \(timeDescription(from: cob.date, now: now))."
+    }
+
+    static func format(sensorAge date: Date, now: Date = Date()) -> String {
+        "Julian's sensor has been on for \(daysAndHoursDescription(from: date, now: now))."
+    }
+
+    static func format(podAge date: Date, now: Date = Date()) -> String {
+        "Julian's pod has been on for \(hoursAndMinutesDescription(from: date, now: now))."
+    }
+
     static func formatNoData() -> String {
         "No recent reading available."
     }
@@ -45,14 +61,41 @@ enum ResponseFormatter {
         guard totalMinutes >= 60 else {
             return "\(totalMinutes) minute\(totalMinutes == 1 ? "" : "s") ago"
         }
+        return hoursAndMinutesDescription(from: date, now: now) + " ago, at \(clockTime(date))"
+    }
 
+    /// "M minutes" under an hour; "H hours" / "H hours and M minutes" (minutes clause omitted
+    /// when zero) at or beyond it. Shared by "checked ago" phrasing and pod-age phrasing (which
+    /// has no "ago"/clock-time suffix).
+    private static func hoursAndMinutesDescription(from date: Date, now: Date) -> String {
+        let totalMinutes = max(0, Int(now.timeIntervalSince(date) / 60))
+        guard totalMinutes >= 60 else {
+            return "\(totalMinutes) minute\(totalMinutes == 1 ? "" : "s")"
+        }
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
         var phrase = "\(hours) hour\(hours == 1 ? "" : "s")"
         if minutes > 0 {
             phrase += " and \(minutes) minute\(minutes == 1 ? "" : "s")"
         }
-        return phrase + " ago, at \(clockTime(date))"
+        return phrase
+    }
+
+    /// "H hours" under a day; "D days" / "D days and H hours" (hours clause omitted when zero)
+    /// at or beyond it. Used for sensor-age phrasing, which speaks in day/hour granularity
+    /// rather than hour/minute since sensors run for ~10 days.
+    private static func daysAndHoursDescription(from date: Date, now: Date) -> String {
+        let totalHours = max(0, Int(now.timeIntervalSince(date) / 3600))
+        guard totalHours >= 24 else {
+            return "\(totalHours) hour\(totalHours == 1 ? "" : "s")"
+        }
+        let days = totalHours / 24
+        let hours = totalHours % 24
+        var phrase = "\(days) day\(days == 1 ? "" : "s")"
+        if hours > 0 {
+            phrase += " and \(hours) hour\(hours == 1 ? "" : "s")"
+        }
+        return phrase
     }
 
     private static func clockTime(_ date: Date) -> String {
@@ -79,5 +122,13 @@ enum ResponseFormatter {
         amount.truncatingRemainder(dividingBy: 1) == 0
             ? String(Int(amount))
             : String(amount)
+    }
+
+    private static func formatIOBAmount(_ amount: Double) -> String {
+        String(format: "%.2f", amount)
+    }
+
+    private static func formatWholeNumber(_ amount: Double) -> String {
+        String(Int(amount.rounded()))
     }
 }

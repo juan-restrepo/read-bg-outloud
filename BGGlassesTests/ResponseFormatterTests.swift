@@ -104,4 +104,60 @@ final class ResponseFormatterTests: XCTestCase {
         XCTAssertEqual(ResponseFormatter.format(error: .invalidResponse), "Sorry, I couldn't reach the server.")
         XCTAssertEqual(ResponseFormatter.format(error: .noData), "No recent reading available.")
     }
+
+    func testFormatIOBRoundsToTwoDecimals() {
+        let reading = TreatmentReading(amount: 0.7456213451836629, date: Date(timeIntervalSince1970: 1000))
+        let now = Date(timeIntervalSince1970: 1000 + 3 * 60)
+        let sentence = ResponseFormatter.format(iob: reading, now: now)
+        XCTAssertEqual(sentence, "Julian has 0.75 units of insulin on board, checked 3 minutes ago.")
+    }
+
+    func testFormatCOBRoundsToWholeGrams() {
+        let reading = TreatmentReading(amount: 12.4, date: Date(timeIntervalSince1970: 1000))
+        let now = Date(timeIntervalSince1970: 1000 + 5 * 60)
+        let sentence = ResponseFormatter.format(cob: reading, now: now)
+        XCTAssertEqual(sentence, "Julian has 12 grams of carbs on board, checked 5 minutes ago.")
+    }
+
+    func testFormatSensorAgeUnderADayOmitsDays() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let now = date.addingTimeInterval(5 * 3600)
+        XCTAssertEqual(ResponseFormatter.format(sensorAge: date, now: now), "Julian's sensor has been on for 5 hours.")
+    }
+
+    func testFormatSensorAgeDaysAndHours() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let now = date.addingTimeInterval(3 * 24 * 3600 + 2 * 3600)
+        XCTAssertEqual(ResponseFormatter.format(sensorAge: date, now: now), "Julian's sensor has been on for 3 days and 2 hours.")
+    }
+
+    func testFormatSensorAgeExactDaysOmitsZeroHours() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let now = date.addingTimeInterval(2 * 24 * 3600)
+        XCTAssertEqual(ResponseFormatter.format(sensorAge: date, now: now), "Julian's sensor has been on for 2 days.")
+    }
+
+    func testFormatSensorAgeSingularDayAndHour() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let now = date.addingTimeInterval(24 * 3600 + 3600)
+        XCTAssertEqual(ResponseFormatter.format(sensorAge: date, now: now), "Julian's sensor has been on for 1 day and 1 hour.")
+    }
+
+    func testFormatPodAgeUnderAnHourOmitsHours() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let now = date.addingTimeInterval(45 * 60)
+        XCTAssertEqual(ResponseFormatter.format(podAge: date, now: now), "Julian's pod has been on for 45 minutes.")
+    }
+
+    func testFormatPodAgeHoursAndMinutes() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let now = date.addingTimeInterval(17 * 3600 + 15 * 60)
+        XCTAssertEqual(ResponseFormatter.format(podAge: date, now: now), "Julian's pod has been on for 17 hours and 15 minutes.")
+    }
+
+    func testFormatPodAgeSingularHourAndMinute() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let now = date.addingTimeInterval(3600 + 60)
+        XCTAssertEqual(ResponseFormatter.format(podAge: date, now: now), "Julian's pod has been on for 1 hour and 1 minute.")
+    }
 }
