@@ -34,13 +34,13 @@ private struct TreatmentDTO: Decodable {
 }
 
 final class NightscoutClient: NightscoutFetching {
-    private let baseURL: URL
+    private let baseURLString: String
     private let apiToken: String
     private let session: URLSession
     private let timeout: TimeInterval
 
     init(baseURL: URL, apiToken: String, session: URLSession = .shared, timeout: TimeInterval = 15) {
-        self.baseURL = baseURL
+        self.baseURLString = Self.normalized(baseURL)
         self.apiToken = apiToken
         self.session = session
         self.timeout = timeout
@@ -103,6 +103,18 @@ final class NightscoutClient: NightscoutFetching {
         apiToken.addingPercentEncoding(withAllowedCharacters: Self.tokenAllowedCharacters) ?? apiToken
     }
 
+    /// Trailing slashes are easy to end up with when a URL is pasted from a browser
+    /// ("https://host/"), and concatenating a path onto that yields "https://host//api/v1/…",
+    /// which Nightscout answers with a 404 that surfaces as a generic "couldn't reach the
+    /// server." Strip them once, up front.
+    private static func normalized(_ baseURL: URL) -> String {
+        var string = baseURL.absoluteString
+        while string.hasSuffix("/") {
+            string.removeLast()
+        }
+        return string
+    }
+
     private static let isoFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -114,7 +126,7 @@ final class NightscoutClient: NightscoutFetching {
         query: String,
         completion: @escaping (Result<T, NightscoutError>) -> Void
     ) {
-        guard let url = URL(string: baseURL.absoluteString + path + "?" + query) else {
+        guard let url = URL(string: baseURLString + path + "?" + query) else {
             completion(.failure(.invalidResponse))
             return
         }

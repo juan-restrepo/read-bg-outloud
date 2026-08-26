@@ -77,6 +77,49 @@ final class NightscoutClientTests: XCTestCase {
         XCTAssertEqual(capturedTimeout, 15)
     }
 
+    // MARK: - Fix 6 (I6): base URL normalization
+
+    func testTrailingSlashInBaseURLDoesNotProduceDoubleSlash() {
+        var capturedURL: URL?
+        MockURLProtocol.requestHandler = { request in
+            capturedURL = request.url
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, "[]".data(using: .utf8)!, nil)
+        }
+        let client = NightscoutClient(
+            baseURL: URL(string: "https://example-nightscout.example.com/")!,
+            apiToken: "abc123",
+            session: MockURLProtocol.makeSession()
+        )
+        let expectation = expectation(description: "request captured")
+        client.fetchLatestGlucose { _ in expectation.fulfill() }
+        wait(for: [expectation], timeout: 1)
+
+        let urlString = capturedURL?.absoluteString ?? ""
+        XCTAssertFalse(urlString.contains("com//api/"), "Unexpected double slash in \(urlString)")
+        XCTAssertTrue(urlString.hasPrefix("https://example-nightscout.example.com/api/v1/entries.json?"), urlString)
+    }
+
+    func testTrailingSlashesOnTreatmentsAreAlsoNormalized() {
+        var capturedURL: URL?
+        MockURLProtocol.requestHandler = { request in
+            capturedURL = request.url
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, "[]".data(using: .utf8)!, nil)
+        }
+        let client = NightscoutClient(
+            baseURL: URL(string: "https://example-nightscout.example.com///")!,
+            apiToken: "abc123",
+            session: MockURLProtocol.makeSession()
+        )
+        let expectation = expectation(description: "request captured")
+        client.fetchLatestCarbs { _ in expectation.fulfill() }
+        wait(for: [expectation], timeout: 1)
+
+        let urlString = capturedURL?.absoluteString ?? ""
+        XCTAssertTrue(urlString.hasPrefix("https://example-nightscout.example.com/api/v1/treatments.json?"), urlString)
+    }
+
     func testFetchLatestCarbsSuccess() {
         let json = """
         [{"carbs": 45, "insulin": 3.2, "created_at": "2026-08-21T09:30:00.000Z"}]
