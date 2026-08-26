@@ -27,6 +27,9 @@ targets:
           - audio
         NSMicrophoneUsageDescription: "Used to listen for your wake phrase so you can hear Julian's blood sugar, carbs, or insulin hands-free."
         NSSpeechRecognitionUsageDescription: "Used on-device to recognize your wake phrase and query. Audio is never sent off your phone."
+        # Only exempt encryption is used (HTTPS via URLSession, Keychain) — skips
+        # the export compliance question on every TestFlight/App Store upload.
+        ITSAppUsesNonExemptEncryption: false
         # Driven by the build settings below so fastlane's increment_build_number
         # (Apple Generic Versioning) can bump the build number for TestFlight.
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
