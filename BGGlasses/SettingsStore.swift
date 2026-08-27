@@ -47,6 +47,7 @@ final class SettingsStore {
         static let nightscoutURL = "nightscoutURL"
         static let apiToken = "apiToken"
         static let wakePhrase = "wakePhrase"
+        static let debugModeEnabled = "debugModeEnabled"
     }
 
     private let store: KeyValueStoring
@@ -68,5 +69,13 @@ final class SettingsStore {
     var wakePhrase: String {
         get { store.string(forKey: Key.wakePhrase) ?? "Hey Julian" }
         set { store.setString(newValue, forKey: Key.wakePhrase) }
+    }
+
+    /// When on, `ViewController` wires `QueryDispatcher.onDebugEvent` into a `DebugLogStore`
+    /// so a caregiver can check what the recognizer actually heard. Off by default so normal
+    /// use doesn't pay for it.
+    var debugModeEnabled: Bool {
+        get { store.string(forKey: Key.debugModeEnabled) == "1" }
+        set { store.setString(newValue ? "1" : "0", forKey: Key.debugModeEnabled) }
     }
 }

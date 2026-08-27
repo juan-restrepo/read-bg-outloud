@@ -6,6 +6,7 @@ final class SettingsViewController: UIViewController {
     private let urlField = UITextField()
     private let tokenField = UITextField()
     private let wakePhraseField = UITextField()
+    private let debugModeSwitch = UISwitch()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -28,11 +29,18 @@ final class SettingsViewController: UIViewController {
         wakePhraseField.text = settings.wakePhrase
         wakePhraseField.borderStyle = .roundedRect
 
+        debugModeSwitch.isOn = settings.debugModeEnabled
+        let debugModeLabel = UILabel()
+        debugModeLabel.text = "Debug Mode"
+        let debugModeRow = UIStackView(arrangedSubviews: [debugModeLabel, debugModeSwitch])
+        debugModeRow.axis = .horizontal
+        debugModeRow.distribution = .equalSpacing
+
         let saveButton = UIButton(type: .system)
         saveButton.setTitle("Save", for: .normal)
         saveButton.addTarget(self, action: #selector(save), for: .touchUpInside)
 
-        let stack = UIStackView(arrangedSubviews: [urlField, tokenField, wakePhraseField, saveButton])
+        let stack = UIStackView(arrangedSubviews: [urlField, tokenField, wakePhraseField, debugModeRow, saveButton])
         stack.axis = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -51,6 +59,7 @@ final class SettingsViewController: UIViewController {
         if let wakePhrase = wakePhraseField.text, !wakePhrase.isEmpty {
             settings.wakePhrase = wakePhrase
         }
+        settings.debugModeEnabled = debugModeSwitch.isOn
         navigationController?.popViewController(animated: true)
     }
 }

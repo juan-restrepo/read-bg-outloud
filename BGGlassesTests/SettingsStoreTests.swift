@@ -28,6 +28,19 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(settings.wakePhrase, "Hey Assistant")
     }
 
+    func testDebugModeDefaultsToFalse() {
+        let settings = SettingsStore(store: InMemoryKeyValueStore())
+        XCTAssertFalse(settings.debugModeEnabled)
+    }
+
+    func testDebugModeIsSettable() {
+        let settings = SettingsStore(store: InMemoryKeyValueStore())
+        settings.debugModeEnabled = true
+        XCTAssertTrue(settings.debugModeEnabled)
+        settings.debugModeEnabled = false
+        XCTAssertFalse(settings.debugModeEnabled)
+    }
+
     func testKeychainStoreRoundTripsARealValue() {
         let store = KeychainStore(service: "com.8349MF4Y3L.BGGlasses.tests")
         store.setString("round-trip-value", forKey: "test-key")

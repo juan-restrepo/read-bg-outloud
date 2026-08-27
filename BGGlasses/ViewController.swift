@@ -4,6 +4,10 @@ final class ViewController: UIViewController {
     private let settings = SettingsStore()
     private var voiceSession: VoiceSession?
 
+    /// Lives for the app session (not recreated per listen), so entries survive stopping and
+    /// restarting listening. Only ever populated when `settings.debugModeEnabled` is on.
+    private let debugLogStore = DebugLogStore()
+
     private let statusLabel = UILabel()
     private let toggleButton = UIButton(type: .system)
 
@@ -22,6 +26,9 @@ final class ViewController: UIViewController {
 
         let settingsButton = UIBarButtonItem(title: "Settings", style: .plain, target: self, action: #selector(openSettings))
         navigationItem.rightBarButtonItem = settingsButton
+
+        let debugButton = UIBarButtonItem(title: "Debug", style: .plain, target: self, action: #selector(openDebugLog))
+        navigationItem.leftBarButtonItem = debugButton
 
         let stack = UIStackView(arrangedSubviews: [statusLabel, toggleButton])
         stack.axis = .vertical
@@ -56,6 +63,12 @@ final class ViewController: UIViewController {
         let dispatcher = QueryDispatcher(wakePhrase: settings.wakePhrase)
         let recognizer = SpeechRecognitionEngine()
         let speaker = TextToSpeechOutput()
+        if settings.debugModeEnabled {
+            dispatcher.onDebugEvent = { [weak debugLogStore] heard, outcome in
+                debugLogStore?.record(DebugLogEntry(date: Date(), heardText: heard, outcome: outcome))
+            }
+        }
+
         let session = VoiceSession(recognizer: recognizer, dispatcher: dispatcher, nightscout: nightscout, speaker: speaker)
         session.onListeningFailed = { [weak self] error in
             guard let self = self else { return }
@@ -76,5 +89,9 @@ final class ViewController: UIViewController {
 
     @objc private func openSettings() {
         navigationController?.pushViewController(SettingsViewController(), animated: true)
+    }
+
+    @objc private func openDebugLog() {
+        navigationController?.pushViewController(DebugLogViewController(store: debugLogStore), animated: true)
     }
 }

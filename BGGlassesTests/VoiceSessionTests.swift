@@ -321,7 +321,7 @@ final class VoiceSessionTests: XCTestCase {
         let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
 
         try! session.start()
-        recognizer.emit("hey julian insulin on board")
+        recognizer.emit("hey julian i o b")
 
         XCTAssertEqual(speaker.spoken, ["Julian has 0.75 units of insulin on board, checked 3 minutes ago."])
     }
@@ -335,7 +335,7 @@ final class VoiceSessionTests: XCTestCase {
         let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
 
         try! session.start()
-        recognizer.emit("hey julian insulin on board")
+        recognizer.emit("hey julian i o b")
 
         XCTAssertEqual(speaker.spoken, ["No recent reading available."])
     }
@@ -349,7 +349,7 @@ final class VoiceSessionTests: XCTestCase {
         let session = VoiceSession(recognizer: recognizer, dispatcher: QueryDispatcher(wakePhrase: "Hey Julian"), nightscout: nightscout, speaker: speaker, now: { now })
 
         try! session.start()
-        recognizer.emit("hey julian carbs on board")
+        recognizer.emit("hey julian c o b")
 
         XCTAssertEqual(speaker.spoken, ["Julian has 12 grams of carbs on board, checked 5 minutes ago."])
     }

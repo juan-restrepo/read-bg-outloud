@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0AE3C1F59397664F96B846C1 /* DebugLogViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51606D2B14FE67C42CE6075 /* DebugLogViewController.swift */; };
 		134FBFD9F59C99188D83107C /* TextToSpeechOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF958D31577F442EEEAAE25 /* TextToSpeechOutput.swift */; };
 		14E22E78189FCAE05BA1718E /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E198942F24F7107B98449A9 /* SettingsStoreTests.swift */; };
 		160A93D5D2BAF51AA6F91C35 /* ResponseFormatterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFCE52ADE9E6B6959FBC250 /* ResponseFormatterTests.swift */; };
@@ -17,6 +18,8 @@
 		3B9D5D1B8674AEF3FADD6EA1 /* QueryDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEC7668D9C285910AE2171C /* QueryDispatcher.swift */; };
 		5283B9BA58FC3B1020AB0861 /* VoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F21ABA3ECCABBD88993B7E04 /* VoiceSession.swift */; };
 		63C1F818A1D2AA667CE83107 /* VoiceSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77761ECDA6B01441820B5D62 /* VoiceSessionTests.swift */; };
+		647A39D919D5162563536975 /* DebugLogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90B6E5A904C235E66F2A70CC /* DebugLogStore.swift */; };
+		74294D1C555548AB0D165153 /* DebugLogStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B66059750524A80FE7640072 /* DebugLogStoreTests.swift */; };
 		7AF5ADF76C07F159A4D91AEF /* TreatmentClustering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ACC22E5E37E47551D94A0C5 /* TreatmentClustering.swift */; };
 		83D4A613E2950FE407E27849 /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0675A458EC12B45B4D6DE66 /* SettingsViewController.swift */; };
 		8D30CC19285AE1AD05804E01 /* NightscoutClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 320C43D9A9C632DCA5285393 /* NightscoutClient.swift */; };
@@ -56,15 +59,18 @@
 		6EFCE52ADE9E6B6959FBC250 /* ResponseFormatterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponseFormatterTests.swift; sourceTree = "<group>"; };
 		77761ECDA6B01441820B5D62 /* VoiceSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSessionTests.swift; sourceTree = "<group>"; };
 		8E198942F24F7107B98449A9 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
+		90B6E5A904C235E66F2A70CC /* DebugLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLogStore.swift; sourceTree = "<group>"; };
 		951831E9453541C935519298 /* SpeechRecognitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognitionEngine.swift; sourceTree = "<group>"; };
 		A22659DFEE633BC350CAD205 /* NightscoutClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightscoutClientTests.swift; sourceTree = "<group>"; };
 		A934BC14E99A43BCB673B14A /* SanityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SanityTests.swift; sourceTree = "<group>"; };
 		ADE984AC67FC4C068950059E /* ResponseFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponseFormatter.swift; sourceTree = "<group>"; };
 		B0675A458EC12B45B4D6DE66 /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
+		B66059750524A80FE7640072 /* DebugLogStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLogStoreTests.swift; sourceTree = "<group>"; };
 		B88655E5444A914A003D5E92 /* MockURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockURLProtocol.swift; sourceTree = "<group>"; };
 		C82F8199D0A1D385BE69E786 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		C9D4F2BD834381D6EA6B5C77 /* BGGlassesTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BGGlassesTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CFC944ECC1908F7518680C37 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		D51606D2B14FE67C42CE6075 /* DebugLogViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLogViewController.swift; sourceTree = "<group>"; };
 		ED795DC64739876DB1C2643C /* SummaryFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummaryFetcher.swift; sourceTree = "<group>"; };
 		F21ABA3ECCABBD88993B7E04 /* VoiceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSession.swift; sourceTree = "<group>"; };
 		F4C368B255FB554DBD3EF0FC /* QueryDispatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryDispatcherTests.swift; sourceTree = "<group>"; };
@@ -84,6 +90,7 @@
 		42C0093660C771ABD7D6D1F7 /* BGGlassesTests */ = {
 			isa = PBXGroup;
 			children = (
+				B66059750524A80FE7640072 /* DebugLogStoreTests.swift */,
 				B88655E5444A914A003D5E92 /* MockURLProtocol.swift */,
 				A22659DFEE633BC350CAD205 /* NightscoutClientTests.swift */,
 				F4C368B255FB554DBD3EF0FC /* QueryDispatcherTests.swift */,
@@ -102,6 +109,8 @@
 			children = (
 				C82F8199D0A1D385BE69E786 /* AppDelegate.swift */,
 				1B9241375207D81C757976B3 /* Assets.xcassets */,
+				90B6E5A904C235E66F2A70CC /* DebugLogStore.swift */,
+				D51606D2B14FE67C42CE6075 /* DebugLogViewController.swift */,
 				60B041693021666CFEF5D893 /* Info.plist */,
 				320C43D9A9C632DCA5285393 /* NightscoutClient.swift */,
 				FFEC7668D9C285910AE2171C /* QueryDispatcher.swift */,
@@ -215,6 +224,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				E54EF33EFBEBD9F01902FD4B /* AppDelegate.swift in Sources */,
+				647A39D919D5162563536975 /* DebugLogStore.swift in Sources */,
+				0AE3C1F59397664F96B846C1 /* DebugLogViewController.swift in Sources */,
 				8D30CC19285AE1AD05804E01 /* NightscoutClient.swift in Sources */,
 				3B9D5D1B8674AEF3FADD6EA1 /* QueryDispatcher.swift in Sources */,
 				D285D120DC6142EE3FDAAE67 /* ResponseFormatter.swift in Sources */,
@@ -234,6 +245,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				74294D1C555548AB0D165153 /* DebugLogStoreTests.swift in Sources */,
 				AD075BAF5FFAC1AC6C9CE8A1 /* MockURLProtocol.swift in Sources */,
 				B5213E901611FE1241F499BA /* NightscoutClientTests.swift in Sources */,
 				273FEF910041338E41CDC968 /* QueryDispatcherTests.swift in Sources */,

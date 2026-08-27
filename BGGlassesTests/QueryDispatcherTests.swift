@@ -96,24 +96,108 @@ final class QueryDispatcherTests: XCTestCase {
         XCTAssertEqual(recognized, [.glucose])
     }
 
-    func testInsulinOnBoardDoesNotMatchThePlainInsulinKeyword() {
+    /// "insulin on board"/"carbs on board" are deliberately NOT triggers anymore (see
+    /// `QueryDispatcher.keywords`'s doc comment) — saying the full phrase now dispatches the
+    /// plain `.insulin`/`.carbs` query, exactly like saying "insulin"/"carbs" alone, since the
+    /// spelled-out "I O B"/"C O B" phrasing is the supported way to ask for those now.
+    func testSayingInsulinOnBoardPhraseDispatchesPlainInsulin() {
         let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
         var recognized: [QueryType] = []
         dispatcher.onQueryRecognized = { recognized.append($0) }
 
         dispatcher.processTranscript("hey julian insulin on board", now: Date(timeIntervalSince1970: 0))
 
-        XCTAssertEqual(recognized, [.iob])
+        XCTAssertEqual(recognized, [.insulin])
     }
 
-    func testCarbsOnBoardDoesNotMatchThePlainCarbsKeyword() {
+    func testSayingCarbsOnBoardPhraseDispatchesPlainCarbs() {
         let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
         var recognized: [QueryType] = []
         dispatcher.onQueryRecognized = { recognized.append($0) }
 
         dispatcher.processTranscript("hey julian carbs on board", now: Date(timeIntervalSince1970: 0))
 
-        XCTAssertEqual(recognized, [.cob])
+        XCTAssertEqual(recognized, [.carbs])
+    }
+
+    func testSpelledIOBVariantsAllDispatchIOB() {
+        let phrases = ["hey julian i o b", "hey julian i o be", "hey julian i o bee", "hey julian iob"]
+        for phrase in phrases {
+            let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+            var recognized: [QueryType] = []
+            dispatcher.onQueryRecognized = { recognized.append($0) }
+
+            dispatcher.processTranscript(phrase, now: Date(timeIntervalSince1970: 0))
+
+            XCTAssertEqual(recognized, [.iob], "Expected .iob for phrase: \(phrase)")
+        }
+    }
+
+    func testSpelledCOBVariantsAllDispatchCOB() {
+        let phrases = ["hey julian c o b", "hey julian c o be", "hey julian c o bee", "hey julian cob"]
+        for phrase in phrases {
+            let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+            var recognized: [QueryType] = []
+            dispatcher.onQueryRecognized = { recognized.append($0) }
+
+            dispatcher.processTranscript(phrase, now: Date(timeIntervalSince1970: 0))
+
+            XCTAssertEqual(recognized, [.cob], "Expected .cob for phrase: \(phrase)")
+        }
+    }
+
+    /// Regression test: a natural conversational sentence gets a comma inserted after a
+    /// direct-address name by Apple's on-device dictation ("Hey, Julian, ..."), which must
+    /// not prevent the wake phrase — or a keyword further into the sentence — from matching.
+    func testPunctuationAroundWakePhraseAndKeywordStillDispatches() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        dispatcher.processTranscript("Hey, Julian, what is your blood sugar right now?", now: Date(timeIntervalSince1970: 0))
+
+        XCTAssertEqual(recognized, [.glucose])
+    }
+
+    /// A spelled-out acronym rendered with periods between letters ("I. O. B.") must normalize
+    /// the same way as the space-separated form.
+    func testSpelledIOBWithPeriodsStillDispatchesIOB() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var recognized: [QueryType] = []
+        dispatcher.onQueryRecognized = { recognized.append($0) }
+
+        dispatcher.processTranscript("hey julian i. o. b.", now: Date(timeIntervalSince1970: 0))
+
+        XCTAssertEqual(recognized, [.iob])
+    }
+
+    func testDebugEventFiresOnMatchAndOnNoMatchWhileArmed() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var events: [(heard: String, outcome: QueryType?)] = []
+        dispatcher.onDebugEvent = { events.append(($0, $1)) }
+
+        let t0 = Date(timeIntervalSince1970: 0)
+        dispatcher.processTranscript("hey julian", now: t0)
+        dispatcher.processTranscript("hey julian carb", now: t0.addingTimeInterval(1))
+        dispatcher.processTranscript("hey julian carbs", now: t0.addingTimeInterval(2))
+
+        XCTAssertEqual(events.count, 3)
+        XCTAssertNil(events[0].outcome)
+        XCTAssertEqual(events[0].heard, "hey julian")
+        XCTAssertNil(events[1].outcome)
+        XCTAssertEqual(events[1].heard, "hey julian carb")
+        XCTAssertEqual(events[2].outcome, .carbs)
+        XCTAssertEqual(events[2].heard, "hey julian carbs")
+    }
+
+    func testDebugEventDoesNotFireBeforeWakePhraseIsHeard() {
+        let dispatcher = QueryDispatcher(wakePhrase: "Hey Julian")
+        var eventCount = 0
+        dispatcher.onDebugEvent = { _, _ in eventCount += 1 }
+
+        dispatcher.processTranscript("what is the blood sugar", now: Date(timeIntervalSince1970: 0))
+
+        XCTAssertEqual(eventCount, 0)
     }
 
     func testSensorAgeAndPodAgeKeywordsDispatchCorrectTypes() {
